@@ -3,8 +3,9 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#4f46e5">
     <title>DRC - COMPRAS PRO V31</title>
 
@@ -34,7 +35,11 @@
             font-family: 'Outfit', ui-sans-serif, system-ui, -apple-system, sans-serif;
             -webkit-tap-highlight-color: transparent;
             overflow-x: hidden;
+            padding-bottom: env(safe-area-inset-bottom);
         }
+        button, [role="button"] { touch-action: manipulation; }
+        header { padding-top: calc(1rem + env(safe-area-inset-top)); }
+        footer { padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
 
         .app-container {
             max-width: 480px;
@@ -215,6 +220,17 @@
                 </button>
             </div>
 
+            <div class="flex items-center gap-2 rounded-[14px] border border-[#4c3a78] bg-[#1a1626] p-2">
+                <img id="supportQr" alt="QR para donar por PayPal" width="46" height="46"
+                    class="h-[46px] w-[46px] shrink-0 rounded bg-white p-1">
+                <div class="min-w-0 flex-1">
+                    <strong class="block text-[11px] text-[#c4b5fd]">¿Te ahorró una compra?</strong>
+                    <div class="text-[10px] italic text-slate-400">Ayudanos a seguir mejorando. Siempre gratis.</div>
+                </div>
+                <button onclick="openPaypal()" aria-label="Apoyar el proyecto con PayPal"
+                    class="shrink-0 whitespace-nowrap rounded-lg border border-[#a78bfa] bg-[#6d28d9] px-3 py-2.5 text-[10px] font-black text-white active:scale-95">Apoyar ♥</button>
+            </div>
+
             <button onclick="exitRoom()" class="w-full py-4 text-slate-500 text-[10px] font-black uppercase tracking-[0.2em] hover:text-white transition-colors">Abandonar Sala</button>
         </div>
     </div>
@@ -330,7 +346,7 @@
                     </p>
                 </div>
                 <div class="flex items-center gap-2">
-                    <input type="number" id="globalDisc" placeholder="0" value="0" oninput="calculateAndRender()"
+                    <input type="text" inputmode="decimal" id="globalDisc" placeholder="0" value="0"
                         class="bg-slate-950 border border-indigo-500/50 rounded-xl p-2 w-20 text-indigo-400 text-center font-bold text-lg outline-none focus:border-indigo-400">
                     <span class="text-indigo-400 font-black text-xl">%</span>
                 </div>
@@ -342,18 +358,18 @@
                 <div class="grid grid-cols-3 gap-3">
                     <div class="bg-slate-950 border border-slate-800 rounded-2xl p-2 flex flex-col items-center">
                         <label class="text-[8px] text-slate-500 font-black uppercase tracking-widest">Precio $</label>
-                        <input type="number" id="itemPrice" placeholder="0"
+                        <input type="text" inputmode="decimal" id="itemPrice" placeholder="0"
                             class="bg-transparent outline-none text-white text-center w-full font-bold text-lg">
                     </div>
                     <div class="bg-slate-950 border border-slate-800 rounded-2xl p-2 flex flex-col items-center">
                         <label class="text-[8px] text-slate-500 font-black uppercase tracking-widest">Cant.</label>
-                        <input type="number" id="itemQty" value="1"
+                        <input type="text" inputmode="numeric" id="itemQty" value="1"
                             class="bg-transparent outline-none text-white text-center w-full font-bold text-lg">
                     </div>
                     <div
                         class="bg-slate-950 border border-slate-800 rounded-2xl p-2 flex flex-col items-center border-red-900/20">
                         <label class="text-[8px] text-red-500 font-black uppercase tracking-widest">Desc %</label>
-                        <input type="number" id="itemDisc" placeholder="0"
+                        <input type="text" inputmode="decimal" id="itemDisc" placeholder="0"
                             class="bg-transparent outline-none text-red-400 text-center w-full font-bold text-lg">
                     </div>
                 </div>
@@ -409,496 +425,720 @@
     </div>
 
     <script>
-        let items = [];
-        let planItems = [];
-        let db = null;
-        let roomId = null;
-        let unsubscribeItems = null;
-        let unsubscribePlan = null;
-        let isLocalMode = false;
-        let appId = typeof __app_id !== 'undefined' ? __app_id : 'drc-global-sync-v31';
-        let editingItemId = null;
+'use strict';
 
-        // Detector de errores visual para diagnóstico
-        window.onerror = function(msg, url, line) {
-            const errDiv = document.createElement('div');
-            errDiv.style = "position:fixed; top:0; left:0; width:100%; background:rgba(220,38,38,0.9); color:white; p:10px; font-size:10px; z-index:9999; font-family:monospace; padding:10px;";
-            errDiv.innerText = "ERROR: " + msg + " (Línea: " + line + ")";
-            document.body.appendChild(errDiv);
-        };
+  var PAYPAL_URL = 'https://www.paypal.com/donate/?hosted_button_id=D5LYDAUNBK7DL';
+  var QR_DATA = 'data:image/png;base64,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';
+  var APP_ID = 'drc-global-sync-v31';
+  var OLD_ITEMS = 'artifacts/' + APP_ID + '/public/data/items';
+  var OLD_PLAN = 'artifacts/' + APP_ID + '/public/data/plan_items';
 
-        function showToast(msg) {
-            const t = document.getElementById('toast');
-            const m = document.getElementById('toastMsg');
-            if (t && m) { m.innerText = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3000); }
+  var items = [];
+  var planItems = [];
+  var pending = [];
+  var db = null;
+  var roomId = null;
+  var editingItemId = null;
+  var unsubItems = null;
+  var unsubPlan = null;
+  var online = true;
+  var flushing = false;
+  var revision = 0;
+
+  var firebaseConfig = {
+    apiKey: 'AIzaSyAyeT8rZEWlG2QxNEnmu0uR0413sf0-SOM',
+    authDomain: 'lista-de-compras-c8463.firebaseapp.com',
+    projectId: 'lista-de-compras-c8463',
+    storageBucket: 'lista-de-compras-c8463.firebasestorage.app',
+    messagingSenderId: '546369565196',
+    appId: '1:546369565196:web:5489fbb98e37235645b429'
+  };
+
+  function el(id) { return document.getElementById(id); }
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // Acepta tanto "10.5" como "10,5" (teclado en español).
+  function num(value, fallback) {
+    var clean = String(value == null ? '' : value).replace(/\s/g, '').replace(',', '.');
+    var parsed = parseFloat(clean);
+    return isFinite(parsed) ? parsed : fallback;
+  }
+
+  function bounded(value, fallback, min, max) {
+    var n = num(value, fallback);
+    return Math.min(max, Math.max(min, n));
+  }
+
+  function qtyOf(value) {
+    return Math.max(1, Math.round(bounded(value, 1, 1, 999999)));
+  }
+
+  function money(value) { return '$' + (Number(value) || 0).toFixed(2); }
+
+  function uid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  }
+
+  function now() { return Date.now(); }
+
+  function randomRoom() {
+    var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    var code = '';
+    if (window.crypto && crypto.getRandomValues) {
+      var values = new Uint32Array(6);
+      crypto.getRandomValues(values);
+      for (var i = 0; i < values.length; i++) code += chars[values[i] % chars.length];
+    } else {
+      for (var j = 0; j < 6; j++) code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return 'DRC-' + code;
+  }
+
+  function normalizeRoom(raw) {
+    return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+  }
+
+  function storageKey(kind) { return 'drc_v2_' + kind + '_' + roomId; }
+
+  function readCache(kind) {
+    try { return JSON.parse(localStorage.getItem(storageKey(kind)) || '[]'); }
+    catch (error) { return []; }
+  }
+
+  function writeCache(kind, list) {
+    try { localStorage.setItem(storageKey(kind), JSON.stringify(list)); }
+    catch (error) { console.warn('No se pudo guardar en el dispositivo', error); }
+  }
+
+  function readPending() {
+    try { return JSON.parse(localStorage.getItem('drc_v2_pending_' + roomId) || '[]'); }
+    catch (error) { return []; }
+  }
+
+  function writePending() {
+    try { localStorage.setItem('drc_v2_pending_' + roomId, JSON.stringify(pending)); }
+    catch (error) { console.warn('No se pudo guardar la cola de sincronización', error); }
+  }
+
+  function roomPath(kind) {
+    return 'rooms/' + roomId + '/' + (kind === 'items' ? 'items' : 'plan');
+  }
+
+  function normalizeDoc(raw) {
+    var doc = Object.assign({}, raw || {});
+    doc.id = String(doc.id || uid());
+    doc.createdAt = Number(doc.createdAt) || now();
+    doc.updatedAt = Number(doc.updatedAt) || doc.createdAt;
+    doc.name = String(doc.name || '').slice(0, 120);
+    doc.price = bounded(doc.price, 0, 0, 1e9);
+    doc.qty = qtyOf(doc.qty);
+    doc.disc = bounded(doc.disc, 0, 0, 100);
+    doc.checked = !!doc.checked;
+    return doc;
+  }
+
+  function setStatus(text, color) {
+    var node = el('statusHeader');
+    if (!node) return;
+    node.innerText = text;
+    node.className = color + ' text-white text-[9px] font-black py-1 text-center uppercase tracking-widest transition-all';
+  }
+
+  function toast(message) {
+    var node = el('toast');
+    var label = el('toastMsg');
+    if (!node || !label) return;
+    label.textContent = message;
+    node.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { node.classList.remove('show'); }, 3000);
+  }
+
+  function showScreen(screen) {
+    ['setupScreen', 'menuScreen', 'shoppingListScreen', 'appScreen'].forEach(function (name) {
+      el(name).classList.toggle('hidden', name !== screen);
+    });
+    if (screen === 'setupScreen') loadHistory();
+  }
+
+  function showShoppingList() { showScreen('shoppingListScreen'); }
+  function showCalculator() { showScreen('appScreen'); }
+
+  function synchronizeDisplays() {
+    el('menuRoomDisplay').innerText = 'SALA: ' + roomId;
+    el('roomDisplay').innerText = 'SALA: ' + roomId;
+    el('listRoomDisplay').innerText = 'SALA: ' + roomId;
+  }
+
+  function renderPlan() {
+    var container = el('planListContainer');
+    if (!container) return;
+    container.innerHTML = '';
+    if (!planItems.length) {
+      container.innerHTML = '<div class="text-center text-slate-700 py-16 italic border-2 border-dashed border-slate-900 rounded-[2.5rem]">No hay planes todavía.</div>';
+      renderSuggestions();
+      return;
+    }
+    planItems.forEach(function (item) {
+      var card = document.createElement('div');
+      card.className = 'p-4 rounded-3xl border transition-all duration-300 ' +
+        (item.checked ? 'bg-slate-900/30 border-slate-800 opacity-50' : 'bg-slate-900 border-slate-700 shadow-xl');
+      card.innerHTML =
+        '<div class="flex items-center justify-between gap-3">' +
+          '<div class="flex items-center gap-3 flex-1 overflow-hidden cursor-pointer" data-action="plan-check" data-id="' + esc(item.id) + '">' +
+            '<div class="w-9 h-9 shrink-0 rounded-xl border-2 border-indigo-500 flex items-center justify-center transition-colors ' +
+              (item.checked ? 'bg-indigo-500' : 'bg-slate-950') + '">' +
+              (item.checked ? '<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="4" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>' : '') +
+            '</div>' +
+            '<span class="font-bold text-lg ' + (item.checked ? 'text-slate-500 line-through' : 'text-slate-100') + ' truncate">' + esc(item.name) + '</span>' +
+          '</div>' +
+          '<div class="flex items-center gap-2">' +
+            '<button data-action="plan-move" data-id="' + esc(item.id) + '" class="bg-emerald-600/20 text-emerald-400 p-2.5 rounded-xl border border-emerald-500/30 active:scale-90 transition" title="Pasar a Calculadora" aria-label="Pasar a calculadora">' +
+              '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4"/></svg>' +
+            '</button>' +
+            '<button data-action="plan-delete" data-id="' + esc(item.id) + '" class="bg-red-900/20 text-red-500 p-2.5 rounded-xl border border-red-900/30 active:scale-90 transition" title="Borrar" aria-label="Borrar producto del plan">' +
+              '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>' +
+            '</button>' +
+          '</div>' +
+        '</div>';
+      container.appendChild(card);
+    });
+    renderSuggestions();
+  }
+
+  function renderSuggestions() {
+    var container = el('planSuggestionsList');
+    var wrapper = el('planSuggestionsContainer');
+    var label = el('planCountLabel');
+    if (!container) return;
+    var pendingItems = planItems.filter(function (plan) {
+      if (!plan.name) return false;
+      return !items.some(function (item) {
+        return item.name && item.name.toLowerCase() === plan.name.toLowerCase();
+      });
+    });
+    if (!pendingItems.length) {
+      wrapper.classList.add('hidden');
+      return;
+    }
+    wrapper.classList.remove('hidden');
+    label.innerText = pendingItems.length + ' PENDIENTES';
+    container.innerHTML = '';
+    pendingItems.forEach(function (plan) {
+      var chip = document.createElement('button');
+      chip.className = 'flex-shrink-0 bg-slate-900 border border-slate-800 px-5 py-3 rounded-2xl text-xs font-bold text-white shadow-xl transition-all active:scale-95';
+      chip.setAttribute('data-action', 'plan-move');
+      chip.setAttribute('data-id', plan.id);
+      chip.innerHTML = '<div class="flex items-center gap-2"><div class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></div><span>' + esc(plan.name) + '</span></div>';
+      container.appendChild(chip);
+    });
+  }
+
+  function renderItems() {
+    var container = el('listContainer');
+    if (!container) return;
+    var globalDisc = bounded(el('globalDisc').value, 0, 0, 100);
+    container.innerHTML = '';
+    if (!items.length) {
+      container.innerHTML = '<div class="text-center text-slate-700 py-16 italic border-2 border-dashed border-slate-900 rounded-[2.5rem]">Carrito vacío.</div>';
+    }
+    var subtotal = 0;
+    items.forEach(function (item) {
+      var net = item.price * (1 - item.disc / 100);
+      var total = net * item.qty;
+      subtotal += total;
+      var card = document.createElement('div');
+      card.className = 'p-4 rounded-3xl border transition-all duration-300 ' +
+        (item.checked ? 'bg-slate-900/30 border-slate-800 opacity-50' : 'bg-slate-900 border-slate-700 shadow-xl');
+      card.innerHTML =
+        '<div class="flex items-center justify-between gap-2 overflow-hidden">' +
+          '<div class="flex items-center gap-3 flex-1 overflow-hidden cursor-pointer" data-action="check" data-id="' + esc(item.id) + '">' +
+            '<div class="w-9 h-9 shrink-0 rounded-2xl border-2 border-indigo-500 flex items-center justify-center transition-colors ' +
+              (item.checked ? 'bg-indigo-500' : 'bg-slate-950') + '">' +
+              (item.checked ? '<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="4" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>' : '') +
+            '</div>' +
+            '<div class="truncate">' +
+              '<span class="font-black block text-lg leading-tight ' + (item.checked ? 'text-slate-500' : 'text-slate-100') + ' tracking-tight">' + esc(item.name) + '</span>' +
+              (item.disc > 0 ? '<span class="text-[9px] text-red-400 font-black uppercase tracking-tighter">-' + item.disc + '% OFF</span>' : '') +
+              '<span class="text-[9px] text-slate-500 font-bold uppercase tracking-tighter">Cant: ' + item.qty + ' x ' + esc(money(item.price)) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="flex items-center gap-2">' +
+            '<span class="text-indigo-400 font-black text-xl tracking-tighter">' + esc(money(total)) + '</span>' +
+            '<div class="flex flex-col gap-1 ml-1">' +
+              '<button data-action="edit" data-id="' + esc(item.id) + '" class="bg-indigo-600/20 text-indigo-400 p-2.5 rounded-lg border border-indigo-500/30 active:scale-90 transition" aria-label="Editar producto">' +
+                '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>' +
+              '</button>' +
+              '<button data-action="delete" data-id="' + esc(item.id) + '" class="bg-red-900/20 text-red-500 p-2.5 rounded-lg border border-red-900/30 active:scale-90 transition" aria-label="Borrar producto">' +
+                '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>' +
+              '</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      container.appendChild(card);
+    });
+    var finalTotal = subtotal * (1 - globalDisc / 100);
+    el('finalTotal').innerText = money(finalTotal);
+    el('gocuotas-2').innerText = money(finalTotal / 2);
+    el('gocuotas-3').innerText = money(finalTotal / 3);
+    el('gocuotas-4').innerText = money(finalTotal / 4);
+    renderSuggestions();
+  }
+
+  function renderAll() { renderPlan(); renderItems(); }
+
+  function queueOp(op) {
+    op.id = op.id || uid();
+    op.ts = now();
+    pending.push(op);
+    writePending();
+    flush();
+  }
+
+  function setLocal(kind, list) {
+    if (kind === 'items') items = list; else planItems = list;
+    revision++;
+    writeCache(kind, list);
+    renderAll();
+  }
+
+  function addItemDoc(kind, doc) {
+    var list = kind === 'items' ? items.slice() : planItems.slice();
+    list.unshift(doc);
+    setLocal(kind, list);
+    queueOp({ kind: kind, op: 'set', docId: doc.id, data: doc });
+  }
+
+  function updateDoc(kind, id, patch) {
+    var list = kind === 'items' ? items.slice() : planItems.slice();
+    var index = -1;
+    for (var i = 0; i < list.length; i++) { if (String(list[i].id) === String(id)) { index = i; break; } }
+    if (index < 0) return;
+    var next = Object.assign({}, list[index], patch, { updatedAt: now() });
+    list[index] = next;
+    setLocal(kind, list);
+    queueOp({ kind: kind, op: 'set', docId: next.id, data: next });
+  }
+
+  function deleteDoc(kind, id) {
+    var list = (kind === 'items' ? items : planItems).filter(function (doc) { return String(doc.id) !== String(id); });
+    setLocal(kind, list);
+    queueOp({ kind: kind, op: 'delete', docId: id });
+  }
+
+  async function flush() {
+    if (flushing || !db || !online || !pending.length) return;
+    flushing = true;
+    try {
+      while (pending.length) {
+        var op = pending[0];
+        if (op.op === 'clear') {
+          var snapshot = await db.collection(roomPath(op.kind)).get();
+          var batch = db.batch();
+          snapshot.forEach(function (doc) { batch.delete(doc.ref); });
+          await batch.commit();
+        } else if (op.op === 'set') {
+          await db.collection(roomPath(op.kind)).doc(op.docId).set(op.data);
+        } else if (op.op === 'delete') {
+          await db.collection(roomPath(op.kind)).doc(op.docId).delete();
         }
+        pending.shift();
+        writePending();
+      }
+    } catch (error) {
+      console.warn('Sincronización pendiente, se reintentará', error);
+      setTimeout(flush, 5000);
+    } finally {
+      flushing = false;
+    }
+  }
 
-        function updateStatus(text, color) {
-            const el = document.getElementById('statusHeader');
-            if (el) { el.innerText = text; el.className = `${color} text-white text-[9px] font-black py-1 text-center uppercase tracking-widest transition-all`; }
-        }
+  function mergeRemote(kind, snapshot) {
+    var local = (kind === 'items' ? items : planItems).slice();
+    var map = {};
+    var recent = {};
+    var cutoff = Date.now() - 30000;
+    local.forEach(function (doc) {
+      var id = String(doc.id);
+      map[id] = doc;
+      // Un snapshot viejo no puede borrar un cambio que acabamos de hacer.
+      if (Number(doc.updatedAt) > cutoff) recent[id] = doc;
+    });
+    snapshot.forEach(function (docSnap) {
+      var remote = normalizeDoc(Object.assign({ id: docSnap.id }, docSnap.data()));
+      var id = String(remote.id);
+      var hasPending = pending.some(function (op) { return op.kind === kind && String(op.docId) === id; });
+      if (hasPending) return;
+      var current = map[id];
+      if (!current || remote.updatedAt >= current.updatedAt) map[id] = remote;
+    });
+    Object.keys(recent).forEach(function (id) { if (!map[id]) map[id] = recent[id]; });
+    var merged = Object.keys(map).map(function (key) { return map[key]; });
+    merged.sort(function (a, b) { return b.createdAt - a.createdAt; });
+    setLocal(kind, merged);
+  }
 
-        const firebaseConfig = {
-            apiKey: "AIzaSyAyeT8rZEWlG2QxNEnmu0uR0413sf0-SOM",
-            authDomain: "lista-de-compras-c8463.firebaseapp.com",
-            projectId: "lista-de-compras-c8463",
-            storageBucket: "lista-de-compras-c8463.firebasestorage.app",
-            messagingSenderId: "546369565196",
-            appId: "1:546369565196:web:5489fbb98e37235645b429",
-            measurementId: "G-R6BDV55VFT"
-        };
+  function startListening() {
+    if (unsubItems) unsubItems();
+    if (unsubPlan) unsubPlan();
+    if (!db) return;
+    unsubItems = db.collection(roomPath('items')).onSnapshot(function (snapshot) {
+      mergeRemote('items', snapshot);
+    }, function (error) { console.warn('Firestore items', error); });
+    unsubPlan = db.collection(roomPath('plan')).onSnapshot(function (snapshot) {
+      mergeRemote('plan', snapshot);
+    }, function (error) { console.warn('Firestore plan', error); });
+  }
 
-        async function initApp() {
-            try {
-                if (!roomId) return showScreen('setupScreen');
-                
-                showScreen('menuScreen');
-                document.getElementById('menuRoomDisplay').innerText = `SALA: ${roomId}`;
-                document.getElementById('roomDisplay').innerText = `SALA: ${roomId}`;
-                document.getElementById('listRoomDisplay').innerText = `SALA: ${roomId}`;
-                
-                // Persistencia de URL
-                const url = new URL(window.location);
-                url.searchParams.set('room', roomId);
-                window.history.replaceState({}, '', url);
-                localStorage.setItem('drc_last_room', roomId);
+  async function migrateOld() {
+    var flag = 'drc_migrated_' + roomId;
+    if (localStorage.getItem(flag) || !db) return;
+    // Si el usuario escribe mientras migramos, sus cambios ganan: no se
+    // sobrescribe el caché con el estado que se leyó al empezar.
+    var startRevision = revision;
+    try {
+      var oldItems = JSON.parse(localStorage.getItem('drc_local_v31_items_' + roomId) || '[]');
+      var oldPlan = JSON.parse(localStorage.getItem('drc_local_v31_plan_' + roomId) || '[]');
+      if (oldItems.length || oldPlan.length) {
+        oldItems.forEach(function (raw) {
+          var doc = normalizeDoc(raw);
+          if (!items.some(function (x) { return String(x.id) === String(doc.id); })) items.push(doc);
+        });
+        oldPlan.forEach(function (raw) {
+          var doc = normalizeDoc(raw);
+          if (!planItems.some(function (x) { return String(x.id) === String(doc.id); })) planItems.push(doc);
+        });
+      } else {
+        var queryItems = await db.collection(OLD_ITEMS).where('roomId', '==', roomId).get();
+        queryItems.forEach(function (docSnap) {
+          var doc = normalizeDoc(Object.assign({ id: docSnap.id }, docSnap.data()));
+          if (!items.some(function (x) { return String(x.id) === String(doc.id); })) items.push(doc);
+        });
+        var queryPlan = await db.collection(OLD_PLAN).where('roomId', '==', roomId).get();
+        queryPlan.forEach(function (docSnap) {
+          var doc = normalizeDoc(Object.assign({ id: docSnap.id }, docSnap.data()));
+          if (!planItems.some(function (x) { return String(x.id) === String(doc.id); })) planItems.push(doc);
+        });
+      }
+      if (revision === startRevision) {
+        writeCache('items', items);
+        writeCache('plan', planItems);
+        renderAll();
+      }
+      localStorage.setItem(flag, '1');
+    } catch (error) {
+      console.warn('No se pudo migrar datos anteriores', error);
+    }
+  }
 
-                updateStatus("Sincronizando...", "bg-indigo-600");
-                
-                if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-                const auth = firebase.auth();
-                db = firebase.firestore();
-                db.settings({ experimentalForceLongPolling: true });
+  async function initApp() {
+    roomId = normalizeRoom(roomId);
+    if (!roomId) { showScreen('setupScreen'); return; }
+    var url = new URL(window.location.href);
+    url.searchParams.set('room', roomId);
+    window.history.replaceState({}, '', url.toString());
+    localStorage.setItem('drc_last_room', roomId);
 
-                const user = auth.currentUser || (await auth.signInAnonymously()).user;
-                if (user) {
-                    updateStatus("ONLINE - SYNC ACTIVA", "bg-green-600");
-                    startListening();
-                }
-            } catch (e) {
-                console.error(e);
-                isLocalMode = true;
-                updateStatus("MODO LOCAL", "bg-amber-600");
-                loadLocalData();
-            }
-        }
+    items = readCache('items');
+    planItems = readCache('plan');
+    pending = readPending();
+    if (!items.length) {
+      var legacyItems = JSON.parse(localStorage.getItem('drc_local_v31_items_' + roomId) || '[]');
+      items = legacyItems.map(normalizeDoc);
+      writeCache('items', items);
+    }
+    if (!planItems.length) {
+      var legacyPlan = JSON.parse(localStorage.getItem('drc_local_v31_plan_' + roomId) || '[]');
+      planItems = legacyPlan.map(normalizeDoc);
+      writeCache('plan', planItems);
+    }
 
-        function startListening() {
-            if (unsubscribeItems) unsubscribeItems();
-            if (unsubscribePlan) unsubscribePlan();
+    showScreen('menuScreen');
+    synchronizeDisplays();
+    renderAll();
 
-            const itemsRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items');
-            unsubscribeItems = itemsRef.onSnapshot(snapshot => {
-                const temp = [];
-                snapshot.forEach(docSnap => {
-                    const d = docSnap.data();
-                    if (d.roomId === roomId) temp.push({ id: docSnap.id, ...d });
-                });
-                items = temp.sort((a, b) => b.createdAt - a.createdAt);
-                calculateAndRender();
-            });
+    online = navigator.onLine !== false;
+    if (!online) {
+      setStatus('SIN CONEXIÓN · GUARDADO EN EL CELULAR', 'bg-amber-600');
+      return;
+    }
+    try {
+      if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+      var auth = firebase.auth();
+      if (!auth.currentUser) await auth.signInAnonymously();
+      db = firebase.firestore();
+      if (new URLSearchParams(window.location.search).get('poll') === '1') {
+        db.settings({ experimentalForceLongPolling: true });
+      }
+      setStatus('ONLINE · SYNC ACTIVA', 'bg-green-600');
+      await migrateOld();
+      startListening();
+      flush();
+    } catch (error) {
+      console.warn('Firebase no disponible, se sigue en modo local', error);
+      online = false;
+      setStatus('MODO LOCAL · SE REINTENTARÁ', 'bg-amber-600');
+    }
+  }
 
-            const planRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('plan_items');
-            unsubscribePlan = planRef.onSnapshot(snapshot => {
-                const temp = [];
-                snapshot.forEach(docSnap => {
-                    const d = docSnap.data();
-                    if (d.roomId === roomId) temp.push({ id: docSnap.id, ...d });
-                });
-                planItems = temp.sort((a, b) => b.createdAt - a.createdAt);
-                renderPlanList();
-            });
-        }
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (error) {}
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.focus();
+    area.select();
+    area.setSelectionRange(0, text.length);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (error) {}
+    document.body.removeChild(area);
+    return ok;
+  }
 
-        function loadLocalData() {
-            items = JSON.parse(localStorage.getItem(`drc_local_v31_items_${roomId}`) || '[]');
-            planItems = JSON.parse(localStorage.getItem(`drc_local_v31_plan_${roomId}`) || '[]');
-            calculateAndRender();
-            renderPlanList();
-        }
+  function handleShare() {
+    var base = localStorage.getItem('drc_base_url') || window.location.href.split('?')[0];
+    copyText(base.replace(/\/$/, '') + '?room=' + encodeURIComponent(roomId)).then(function (ok) {
+      if (ok) toast('LINK COPIADO');
+      else {
+        el('baseUrlInput').value = base;
+        el('urlConfigModal').classList.remove('hidden');
+      }
+    });
+  }
 
-        function saveLocalData() {
-            if (isLocalMode) {
-                localStorage.setItem(`drc_local_v31_items_${roomId}`, JSON.stringify(items));
-                localStorage.setItem(`drc_local_v31_plan_${roomId}`, JSON.stringify(planItems));
-            }
-        }
+  function saveBaseUrl() {
+    var url = el('baseUrlInput').value.trim();
+    if (!url) return;
+    if (!url.startsWith('http')) url = 'https://' + url;
+    localStorage.setItem('drc_base_url', url);
+    el('urlConfigModal').classList.add('hidden');
+    handleShare();
+  }
 
-        // --- LÓGICA DE PLANIFICACIÓN (SHOPPING LIST) ---
+  function exportToTxt() {
+    if (!items.length) return toast('NADA QUE DESCARGAR');
+    var globalDisc = bounded(el('globalDisc').value, 0, 0, 100);
+    var subtotal = 0;
+    var lines = ['REPORTE DE COMPRAS DRC - SALA: ' + roomId, '==========================================', ''];
+    items.forEach(function (item, index) {
+      var net = item.price * (1 - item.disc / 100);
+      subtotal += net * item.qty;
+      lines.push((index + 1) + '. ' + item.name.toUpperCase() + (item.checked ? ' [COMPRADO]' : ' [PENDIENTE]'));
+      lines.push('   Precio: ' + money(item.price) + ' | Cant: ' + item.qty + ' | Desc: ' + item.disc + '%');
+      lines.push('   Subtotal: ' + money(net * item.qty));
+      lines.push('');
+    });
+    if (globalDisc > 0) lines.push('DESCUENTO BILLETERA APLICADO: ' + globalDisc + '%');
+    var finalTotal = subtotal * (1 - globalDisc / 100);
+    lines.push('TOTAL ESTIMADO: ' + money(finalTotal));
+    lines.push('');
+    lines.push('Pagando con GO Cuotas:');
+    lines.push('2 cuotas de ' + money(finalTotal / 2));
+    lines.push('3 cuotas de ' + money(finalTotal / 3));
+    lines.push('4 cuotas de ' + money(finalTotal / 4));
+    var blob = new Blob([lines.join('\n')], { type: 'text/plain' });
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'DRC_' + roomId + '.txt';
+    link.click();
+    toast('ARCHIVO TXT GENERADO');
+  }
 
-        async function handleAddPlanItem() {
-            const name = document.getElementById('planItemName').value.trim();
-            if (!name) return;
+  function createNewRoom() {
+    var custom = normalizeRoom(el('newRoomId').value).replace(/^DRC-/, '').slice(0, 8);
+    roomId = custom ? 'DRC-' + custom : randomRoom();
+    saveHistory(roomId);
+    initApp();
+  }
 
-            const data = { roomId, name, checked: false, createdAt: Date.now() };
+  function joinExistingRoom() {
+    var raw = normalizeRoom(el('joinRoomId').value);
+    if (!raw) return;
+    roomId = raw;
+    saveHistory(roomId);
+    initApp();
+  }
 
-            if (!isLocalMode && db) {
-                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('plan_items').add(data);
-            } else {
-                planItems.unshift({ ...data, id: Date.now().toString() });
-                saveLocalData();
-                renderPlanList();
-            }
-            document.getElementById('planItemName').value = "";
-            showToast("Agregado al plan");
-        }
+  function exitRoom() {
+    if (unsubItems) unsubItems();
+    if (unsubPlan) unsubPlan();
+    var oldRoom = roomId;
+    try {
+      ['items', 'plan', 'pending'].forEach(function (kind) {
+        localStorage.removeItem(kind === 'pending' ? 'drc_v2_pending_' + oldRoom : 'drc_v2_' + kind + '_' + oldRoom);
+      });
+      localStorage.removeItem('drc_migrated_' + oldRoom);
+    } catch (error) {}
+    localStorage.removeItem('drc_last_room');
+    roomId = null;
+    items = [];
+    planItems = [];
+    pending = [];
+    var url = new URL(window.location.href);
+    url.searchParams.delete('room');
+    window.history.replaceState({}, '', url.toString());
+    showScreen('setupScreen');
+  }
 
-        async function togglePlanItemCheck(id, status) {
-            if (!isLocalMode && db && id.length > 15) {
-                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('plan_items').doc(id).update({ checked: !status });
-            } else {
-                planItems = planItems.map(i => i.id === id ? { ...i, checked: !status } : i);
-                saveLocalData();
-                renderPlanList();
-            }
-        }
+  function saveHistory(id) {
+    var history = [];
+    try { history = JSON.parse(localStorage.getItem('drc_v31_history') || '[]'); } catch (error) {}
+    history = history.filter(function (value) { return value !== id; });
+    history.unshift(id);
+    localStorage.setItem('drc_v31_history', JSON.stringify(history.slice(0, 5)));
+  }
 
-        async function deletePlanItem(id) {
-            if (!isLocalMode && db && id.length > 15) {
-                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('plan_items').doc(id).delete();
-            } else {
-                planItems = planItems.filter(i => i.id !== id);
-                saveLocalData();
-                renderPlanList();
-            }
-        }
+  function loadHistory() {
+    var history = [];
+    try { history = JSON.parse(localStorage.getItem('drc_v31_history') || '[]'); } catch (error) {}
+    var list = el('recentRoomsList');
+    var container = el('recentRoomsContainer');
+    if (!history.length) { container.classList.add('hidden'); return; }
+    container.classList.remove('hidden');
+    list.innerHTML = '';
+    history.forEach(function (id) {
+      var button = document.createElement('button');
+      button.className = 'w-full bg-slate-800/40 p-4 rounded-2xl border border-slate-800 text-xs font-mono font-bold text-slate-400 text-left flex justify-between active:scale-95 transition-all';
+      button.innerHTML = '<span>' + esc(id) + '</span><span class="text-indigo-500 font-black uppercase text-[9px]">Ingresar</span>';
+      button.onclick = function () { roomId = normalizeRoom(id); initApp(); };
+      list.appendChild(button);
+    });
+  }
 
-        function moveToCalculator(id) {
-            const item = planItems.find(i => i.id === id);
-            if (!item) return;
-            
-            // Llenamos los campos de la calculadora y cambiamos de pantalla
-            document.getElementById('itemName').value = item.name;
-            document.getElementById('itemPrice').value = "";
-            document.getElementById('itemQty').value = "1";
-            document.getElementById('itemDisc').value = "";
-            
-            showScreen('appScreen');
-            showToast(`Configurando: ${item.name}`);
-            
-            // Auto-focus en el precio después de una breve pausa para la transición
-            setTimeout(() => {
-                const priceInput = document.getElementById('itemPrice');
-                if (priceInput) priceInput.focus();
-            }, 500);
-        }
+  function openPaypal() { window.open(PAYPAL_URL, '_blank', 'noopener'); }
 
-        function renderPlanList() {
-            const container = document.getElementById('planListContainer');
-            if (!container) return;
-            container.innerHTML = "";
+  document.addEventListener('click', function (event) {
+    var target = event.target.closest('[data-action]');
+    if (!target) return;
+    var id = target.getAttribute('data-id');
+    var action = target.getAttribute('data-action');
+    if (action === 'check') {
+      var item = items.find(function (x) { return String(x.id) === String(id); });
+      if (item) updateDoc('items', id, { checked: !item.checked });
+    } else if (action === 'edit') {
+      var editing = items.find(function (x) { return String(x.id) === String(id); });
+      if (!editing) return;
+      editingItemId = editing.id;
+      el('itemName').value = editing.name;
+      el('itemPrice').value = String(editing.price);
+      el('itemQty').value = String(editing.qty);
+      el('itemDisc').value = String(editing.disc);
+      el('mainAddBtn').innerText = 'GUARDAR CAMBIOS';
+      el('mainAddBtn').classList.replace('bg-indigo-600', 'bg-emerald-600');
+      el('cancelEditBtn').classList.remove('hidden');
+      showScreen('appScreen');
+      el('itemName').focus();
+    } else if (action === 'delete') {
+      if (confirm('¿Eliminar este artículo?')) deleteDoc('items', id);
+    } else if (action === 'plan-check') {
+      var plan = planItems.find(function (x) { return String(x.id) === String(id); });
+      if (plan) updateDoc('plan', id, { checked: !plan.checked });
+    } else if (action === 'plan-delete') {
+      if (confirm('¿Eliminar del plan?')) deleteDoc('plan', id);
+    } else if (action === 'plan-move') {
+      var selected = planItems.find(function (x) { return String(x.id) === String(id); });
+      if (!selected) return;
+      el('itemName').value = selected.name;
+      el('itemPrice').value = '';
+      el('itemQty').value = '1';
+      el('itemDisc').value = '0';
+      showScreen('appScreen');
+      toast('CONFIGURANDO: ' + selected.name);
+      setTimeout(function () { el('itemPrice').focus(); }, 400);
+    }
+  });
 
-            if (planItems.length === 0) {
-                container.innerHTML = `<div class="text-center text-slate-700 py-16 italic border-2 border-dashed border-slate-900 rounded-[2.5rem]">No hay planes todavía.</div>`;
-                return;
-            }
+  function handleAddPlanItem() {
+    var name = el('planItemName').value.trim().slice(0, 120);
+    if (!name) return;
+    addItemDoc('plan', normalizeDoc({ roomId: roomId, name: name, checked: false, createdAt: now() }));
+    el('planItemName').value = '';
+    toast('AGREGADO AL PLAN');
+  }
 
-            planItems.forEach(item => {
-                const card = document.createElement('div');
-                card.className = `p-4 rounded-3xl border transition-all duration-300 ${item.checked ? 'bg-slate-900/30 border-slate-800 opacity-50' : 'bg-slate-900 border-slate-700 shadow-xl'}`;
-                card.innerHTML = `
-                    <div class="flex items-center justify-between gap-3">
-                        <div class="flex items-center gap-3 flex-1 overflow-hidden cursor-pointer" onclick="togglePlanItemCheck('${item.id}', ${item.checked})">
-                            <div class="flex-shrink-0 w-8 h-8 rounded-xl border-2 border-indigo-500 flex items-center justify-center transition-colors ${item.checked ? 'bg-indigo-500' : 'bg-slate-950'}">
-                                ${item.checked ? '<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="4" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>' : ''}
-                            </div>
-                            <span class="font-bold text-lg ${item.checked ? 'text-slate-500 line-through' : 'text-slate-100'} truncate">${item.name}</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <button onclick="moveToCalculator('${item.id}')" class="bg-emerald-600/20 text-emerald-400 p-2 rounded-xl border border-emerald-500/30 active:scale-90 transition" title="Pasar a Calculadora">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                            </button>
-                            <button onclick="deletePlanItem('${item.id}')" class="bg-red-900/20 text-red-500 p-2 rounded-xl border border-red-900/30 active:scale-90 transition">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-                            </button>
-                        </div>
-                    </div>`;
-                container.appendChild(card);
-            });
+  function handleAddItem() {
+    var name = el('itemName').value.trim().slice(0, 120);
+    if (!name) return;
+    var patch = {
+      name: name,
+      price: bounded(el('itemPrice').value, 0, 0, 1e9),
+      qty: qtyOf(el('itemQty').value),
+      disc: bounded(el('itemDisc').value, 0, 0, 100)
+    };
+    if (editingItemId) {
+      updateDoc('items', editingItemId, patch);
+      toast('CAMBIOS GUARDADOS');
+      cancelEdit();
+    } else {
+      addItemDoc('items', normalizeDoc(Object.assign({ roomId: roomId, checked: false, createdAt: now() }, patch)));
+      toast('DATO AGREGADO');
+      cancelEdit();
+    }
+  }
 
-            renderSuggestions(); // Actualizar sugerencias al renderizar calculadora
-        }
+  function cancelEdit() {
+    editingItemId = null;
+    el('itemName').value = '';
+    el('itemPrice').value = '';
+    el('itemQty').value = '1';
+    el('itemDisc').value = '0';
+    el('mainAddBtn').innerText = 'Agregar a la lista';
+    el('mainAddBtn').classList.replace('bg-emerald-600', 'bg-indigo-600');
+    el('cancelEditBtn').classList.add('hidden');
+  }
 
-        function renderSuggestions() {
-            const sugContainer = document.getElementById('planSuggestionsContainer');
-            const sugList = document.getElementById('planSuggestionsList');
-            const countLabel = document.getElementById('planCountLabel');
-            if (!sugList) return;
+  function clearAllData() {
+    if (!items.length && !planItems.length) return toast('NADA QUE VACIAR');
+    if (!confirm('¿Vaciar la sala? Se borrará la lista y el plan en todos los dispositivos.')) return;
+    setLocal('items', []);
+    setLocal('plan', []);
+    queueOp({ kind: 'items', op: 'clear' });
+    queueOp({ kind: 'plan', op: 'clear' });
+    toast('SALA VACIADA');
+  }
 
-            // Filtrar ítems del plan que NO están en la lista de comprados (con seguridad)
-            const pending = planItems.filter(p => {
-                if (!p.name) return false;
-                return !items.some(i => i.name && i.name.toLowerCase() === p.name.toLowerCase());
-            });
+  window.addEventListener('online', function () {
+    online = true;
+    setStatus('RECONECTANDO…', 'bg-indigo-600');
+    if (!db) {
+      initApp();
+    } else {
+      startListening();
+      flush();
+      setStatus('ONLINE · SYNC ACTIVA', 'bg-green-600');
+    }
+  });
 
-            if (pending.length === 0) {
-                sugContainer.classList.add('hidden');
-                return;
-            }
+  window.addEventListener('offline', function () {
+    online = false;
+    setStatus('SIN CONEXIÓN · GUARDADO EN EL CELULAR', 'bg-amber-600');
+  });
 
-            sugContainer.classList.remove('hidden');
-            countLabel.innerText = `${pending.length} PENDIENTES`;
-            sugList.innerHTML = "";
+  el('supportQr').src = QR_DATA;
+  el('globalDisc').addEventListener('input', renderItems);
 
-            pending.forEach(p => {
-                const chip = document.createElement('button');
-                chip.className = "flex-shrink-0 bg-slate-900 border border-slate-800 px-5 py-3 rounded-2xl text-xs font-bold text-white shadow-xl hover:border-indigo-500 transition-all active:scale-95";
-                chip.innerHTML = `
-                    <div class="flex items-center gap-2">
-                        <div class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></div>
-                        <span>${p.name}</span>
-                    </div>`;
-                chip.onclick = () => moveToCalculator(p.id);
-                sugList.appendChild(chip);
-            });
-        }
+  window.onload = function () {
+    loadHistory();
+    var fromUrl = new URLSearchParams(window.location.search).get('room');
+    var last = localStorage.getItem('drc_last_room');
+    if (fromUrl) roomId = normalizeRoom(fromUrl);
+    else if (last) roomId = normalizeRoom(last);
+    initApp();
+  };
 
-        // --- LÓGICA DE CALCULADORA (EXISTENTE) ---
-
-        function calculateAndRender() {
-            const globalDisc = parseFloat(document.getElementById('globalDisc')?.value) || 0;
-            const container = document.getElementById('listContainer');
-            if (!container) return;
-            container.innerHTML = "";
-            let subtotal = 0;
-            if (items.length === 0) container.innerHTML = `<div class="text-center text-slate-700 py-16 italic border-2 border-dashed border-slate-900 rounded-[2.5rem]">Carrito vacío.</div>`;
-
-            items.forEach(item => {
-                const net = item.price * (1 - (item.disc / 100));
-                const itemTotal = net * item.qty;
-                subtotal += itemTotal;
-                const card = document.createElement('div');
-                card.className = `p-4 rounded-3xl border transition-all duration-300 ${item.checked ? 'bg-slate-900/30 border-slate-800 opacity-50' : 'bg-slate-900 border-slate-700 shadow-xl'}`;
-                card.innerHTML = `
-                    <div class="flex items-center justify-between gap-2 overflow-hidden">
-                        <div class="flex items-center gap-3 flex-1 overflow-hidden cursor-pointer" onclick="toggleItemCheck('${item.id}', ${item.checked})">
-                            <div class="flex-shrink-0 w-9 h-9 rounded-2xl border-2 border-indigo-500 flex items-center justify-center transition-colors ${item.checked ? 'bg-indigo-500' : 'bg-slate-950'}">
-                                ${item.checked ? '<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="4" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>' : ''}
-                            </div>
-                            <div class="truncate">
-                                <span class="font-black block text-lg leading-tight ${item.checked ? 'text-slate-500' : 'text-slate-100'} tracking-tight">${item.name}</span>
-                                ${item.disc > 0 ? `<span class="text-[9px] text-red-400 font-black uppercase tracking-tighter">-${item.disc}% OFF</span>` : ''}
-                                <span class="text-[9px] text-slate-500 font-bold uppercase tracking-tighter">Cant: ${item.qty} x $${item.price}</span>
-                            </div>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <span class="text-indigo-400 font-black text-xl tracking-tighter">$${itemTotal.toFixed(2)}</span>
-                            <div class="flex flex-col gap-1 ml-1" onclick="event.stopPropagation()">
-                                <button onclick="editItem('${item.id}')" class="bg-indigo-600/20 text-indigo-400 p-1.5 rounded-lg border border-indigo-500/30 active:scale-90 transition">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
-                                </button>
-                                <button onclick="deleteItem('${item.id}')" class="bg-red-900/20 text-red-500 p-1.5 rounded-lg border border-red-900/30 active:scale-90 transition">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-                                </button>
-                            </div>
-                        </div>
-                    </div>`;
-                container.appendChild(card);
-            });
-            const finalTotal = subtotal * (1 - (globalDisc / 100));
-            document.getElementById('finalTotal').innerText = `$${finalTotal.toFixed(2)}`;
-
-            if (document.getElementById('gocuotas-2')) {
-                document.getElementById('gocuotas-2').innerText = `$${(finalTotal / 2).toFixed(2)}`;
-                document.getElementById('gocuotas-3').innerText = `$${(finalTotal / 3).toFixed(2)}`;
-                document.getElementById('gocuotas-4').innerText = `$${(finalTotal / 4).toFixed(2)}`;
-            }
-
-            renderSuggestions(); // Actualizar sugerencias al renderizar calculadora
-        }
-
-        async function handleAddItem() {
-            const name = document.getElementById('itemName').value;
-            const price = parseFloat(document.getElementById('itemPrice').value) || 0;
-            const qty = parseInt(document.getElementById('itemQty').value) || 1;
-            const disc = parseFloat(document.getElementById('itemDisc').value) || 0;
-            if (!name.trim()) return;
-
-            if (editingItemId) {
-                if (!isLocalMode && db && editingItemId.length > 15) {
-                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items').doc(editingItemId).update({
-                        name: name.trim(), price, qty, disc
-                    });
-                } else {
-                    items = items.map(i => i.id === editingItemId ? { ...i, name: name.trim(), price, qty, disc } : i);
-                    saveLocalData(); calculateAndRender();
-                }
-                showToast("Cambios guardados");
-                cancelEdit();
-            } else {
-                const data = { roomId, name: name.trim(), price, qty, disc, checked: false, createdAt: Date.now() };
-                if (!isLocalMode && db) await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items').add(data);
-                else { items.unshift({ ...data, id: Date.now().toString() }); saveLocalData(); calculateAndRender(); }
-                showToast("Dato agregado");
-                cancelEdit();
-            }
-        }
-
-        function editItem(id) {
-            const item = items.find(i => i.id === id);
-            if (!item) return;
-            editingItemId = id;
-            document.getElementById('itemName').value = item.name;
-            document.getElementById('itemPrice').value = item.price || "";
-            document.getElementById('itemQty').value = item.qty || 1;
-            document.getElementById('itemDisc').value = item.disc || "";
-            document.getElementById('mainAddBtn').innerText = "GUARDAR CAMBIOS";
-            document.getElementById('mainAddBtn').classList.replace('bg-indigo-600', 'bg-emerald-600');
-            document.getElementById('cancelEditBtn').classList.remove('hidden');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-
-        function cancelEdit() {
-            editingItemId = null;
-            document.getElementById('itemName').value = "";
-            document.getElementById('itemPrice').value = "";
-            document.getElementById('itemQty').value = "1";
-            document.getElementById('itemDisc').value = "";
-            document.getElementById('mainAddBtn').innerText = "Agregar a la lista";
-            document.getElementById('mainAddBtn').classList.replace('bg-emerald-600', 'bg-indigo-600');
-            document.getElementById('cancelEditBtn').classList.add('hidden');
-        }
-
-        async function deleteItem(id) {
-            if (!confirm("¿Eliminar este artículo individual?")) return;
-            if (!isLocalMode && db && id.length > 15) {
-                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items').doc(id).delete();
-            } else {
-                items = items.filter(i => i.id !== id);
-                saveLocalData(); calculateAndRender();
-            }
-            showToast("Artículo borrado");
-        }
-
-        async function toggleItemCheck(id, status) {
-            if (!isLocalMode && db && id.length > 15) await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items').doc(id).update({ checked: !status });
-            else { items = items.map(i => i.id === id ? { ...i, checked: !status } : i); saveLocalData(); calculateAndRender(); }
-        }
-
-        async function clearAllData() {
-            if (!items.length || !confirm("¿Vaciar sala?")) return;
-            if (!isLocalMode && db) {
-                const batch = db.batch();
-                items.forEach(i => { if (i.id.length > 15) batch.delete(db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items').doc(i.id)); });
-                await batch.commit();
-            } else { items = []; saveLocalData(); calculateAndRender(); }
-            showToast("SALA VACIADA");
-        }
-
-        // --- NAVEGACIÓN Y UTILIDADES ---
-
-        function showShoppingList() { showScreen('shoppingListScreen'); }
-        function showCalculator() { showScreen('appScreen'); }
-
-        function showScreen(s) {
-            document.getElementById('setupScreen').classList.toggle('hidden', s !== 'setupScreen');
-            document.getElementById('menuScreen').classList.toggle('hidden', s !== 'menuScreen');
-            document.getElementById('shoppingListScreen').classList.toggle('hidden', s !== 'shoppingListScreen');
-            document.getElementById('appScreen').classList.toggle('hidden', s !== 'appScreen');
-            if (s === 'setupScreen') loadHistory();
-        }
-
-        function handleShare() {
-            const currentUrl = window.location.href;
-            if (currentUrl.includes('blob:') || currentUrl.includes('usercontent.goog')) {
-                const savedUrl = localStorage.getItem('drc_base_url');
-                if (savedUrl) copyLinkWithBase(savedUrl);
-                else document.getElementById('urlConfigModal').classList.remove('hidden');
-            } else copyLinkWithBase(currentUrl.split('?')[0]);
-        }
-
-        function saveBaseUrl() {
-            let url = document.getElementById('baseUrlInput').value.trim();
-            if (!url) return;
-            if (!url.startsWith('http')) url = 'https://' + url;
-            localStorage.setItem('drc_base_url', url);
-            document.getElementById('urlConfigModal').classList.add('hidden');
-            copyLinkWithBase(url);
-        }
-
-        function copyLinkWithBase(base) {
-            const fullUrl = base.replace(/\/$/, "") + "?room=" + roomId;
-            const dummy = document.createElement('textarea');
-            document.body.appendChild(dummy); dummy.value = fullUrl; dummy.select();
-            document.execCommand('copy'); document.body.removeChild(dummy);
-            showToast("LINK REAL COPIADO");
-        }
-
-        function exportToTxt() {
-            if (items.length === 0) return showToast("NADA QUE DESCARGAR");
-            const globalDisc = parseFloat(document.getElementById('globalDisc')?.value) || 0;
-            let subtotal = 0;
-            let t = `REPORTE DE COMPRAS DRC - SALA: ${roomId}\n==========================================\n\n`;
-            items.forEach((i, idx) => {
-                const net = i.price * (1 - (i.disc / 100));
-                subtotal += net * i.qty;
-                t += `${idx + 1}. ${i.name.toUpperCase()} ${i.checked ? '[COMPRADO]' : '[PENDIENTE]'}\n`;
-                t += `   Precio: $${i.price.toFixed(2)} | Cant: ${i.qty} | Desc: ${i.disc}%\n`;
-                t += `   Subtotal: $${(net * i.qty).toFixed(2)}\n\n`;
-            });
-            if (globalDisc > 0) t += `DESCUENTO BILLETERA APLICADO: ${globalDisc}%\n`;
-            t += `TOTAL ESTIMADO: ${document.getElementById('finalTotal').innerText}\n`;
-            const finalTotal = subtotal * (1 - (globalDisc / 100));
-            t += `\nPagando con GO Cuotas:\n2 cuotas de $${(finalTotal / 2).toFixed(2)}\n3 cuotas de $${(finalTotal / 3).toFixed(2)}\n4 cuotas de $${(finalTotal / 4).toFixed(2)}\n`;
-            const blob = new Blob([t], { type: 'text/plain' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob); a.download = `DRC_${roomId}.txt`; a.click();
-            showToast("ARCHIVO TXT GENERADO");
-        }
-
-        function createNewRoom() {
-            let customId = document.getElementById('newRoomId')?.value.trim().toUpperCase() || '';
-            if (customId) {
-                customId = customId.substring(0, 5);
-                roomId = 'DRC-' + customId;
-            } else {
-                roomId = 'DRC-' + Math.random().toString(36).substring(2, 7).toUpperCase();
-            }
-            saveHistory(roomId);
-            initApp();
-        }
-        function joinExistingRoom() { let i = document.getElementById('joinRoomId').value.trim().toUpperCase(); if (i) { roomId = i; saveHistory(roomId); initApp(); } }
-        function exitRoom() { 
-            if (unsubscribeItems) unsubscribeItems(); 
-            if (unsubscribePlan) unsubscribePlan(); 
-            roomId = null; 
-            localStorage.removeItem('drc_last_room');
-            const url = new URL(window.location);
-            url.searchParams.delete('room');
-            window.history.replaceState({}, '', url);
-            showScreen('setupScreen'); 
-        }
-
-        function saveHistory(id) { let h = JSON.parse(localStorage.getItem('drc_v31_history') || '[]'); h = h.filter(x => x !== id); h.unshift(id); localStorage.setItem('drc_v31_history', JSON.stringify(h.slice(0, 5))); }
-        function loadHistory() {
-            const h = JSON.parse(localStorage.getItem('drc_v31_history') || '[]');
-            const list = document.getElementById('recentRoomsList');
-            if (h.length > 0) {
-                document.getElementById('recentRoomsContainer').classList.remove('hidden');
-                list.innerHTML = "";
-                h.forEach(id => {
-                    const b = document.createElement('button');
-                    b.className = "w-full bg-slate-800/40 p-4 rounded-2xl border border-slate-800 text-xs font-mono font-bold text-slate-400 text-left flex justify-between active:scale-95 transition-all";
-                    b.innerHTML = `<span>${id}</span> <span class="text-indigo-500 font-black uppercase text-[9px]">Ingresar</span>`;
-                    b.onclick = () => { roomId = id; initApp(); };
-                    list.appendChild(b);
-                });
-            } else document.getElementById('recentRoomsContainer').classList.add('hidden');
-        }
-
-        window.onload = () => { 
-            loadHistory(); 
-            const r = new URLSearchParams(window.location.search).get('room'); 
-            const last = localStorage.getItem('drc_last_room');
-            if (r) { 
-                roomId = r; 
-                initApp(); 
-            } else if (last) {
-                // Auto-restaurar si se cerró accidentalmente el proceso
-                roomId = last;
-                initApp();
-            }
-        };
-    </script>
+</script>
 </body>
 </html>
