@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#4f46e5">
+    <title>DRC - COMPRAS PRO V31</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.1.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.1.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore-compat.js"></script>
+
+    <style>
+        .checked {
+            text-decoration: line-through;
+            opacity: 0.3;
+            filter: grayscale(1);
+        }
+
+        :root {
+            --primary: #4f46e5;
+            --primary-hover: #6366f1;
+            --bg-dark: #020617;
+            --card-bg: #0f172a;
+            --border-color: #1e293b;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: #f8fafc;
+            font-family: 'Outfit', ui-sans-serif, system-ui, -apple-system, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            overflow-x: hidden;
+        }
+
+        .app-container {
+            max-width: 480px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        .fade-in {
+            animation: fadeIn 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Glassmorphism effects */
+        .glass-card {
+            background: rgba(15, 23, 42, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .premium-shadow {
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+
+        input::placeholder {
+            color: #475569;
+            font-style: italic;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 10px;
+        }
+
+        .btn-hover {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-hover:active {
+            transform: scale(0.96);
+        }
+
+        .scrollbar-hide::-webkit-scrollbar {
+            display: none;
+        }
+        .scrollbar-hide {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        #toast {
+            position: fixed;
+            top: -100px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 200;
+            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        #toast.show {
+            top: 24px;
+        }
+
+        input::-webkit-inner-spin-button {
+            display: none;
+        }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100;400;700;900&display=swap" rel="stylesheet">
+</head>
+
+<body class="min-h-screen flex flex-col">
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toast"
+        class="bg-indigo-600 text-white px-6 py-3 rounded-2xl shadow-2xl font-black text-[10px] uppercase tracking-widest flex items-center gap-3 border border-indigo-400 backdrop-blur-md">
+        <span id="toastMsg">Acción completada</span>
+    </div>
+
+    <!-- MODAL URL CONFIG -->
+    <div id="urlConfigModal"
+        class="fixed inset-0 z-[400] bg-black/90 backdrop-blur-sm hidden items-center justify-center p-6 fade-in">
+        <div class="bg-slate-900 border border-slate-800 p-8 rounded-[2.5rem] w-full max-w-sm shadow-2xl space-y-6">
+            <div class="text-center space-y-2">
+                <h3 class="text-xl font-black text-white italic uppercase tracking-tighter">Configurar Enlace</h3>
+                <p class="text-slate-400 text-xs italic">Para generar links de Netlify reales, pega tu URL base aquí:
+                </p>
+            </div>
+            <input type="text" id="baseUrlInput" placeholder="https://tu-app.netlify.app"
+                class="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 text-white text-center outline-none focus:border-indigo-500 text-sm">
+            <button onclick="saveBaseUrl()"
+                class="w-full bg-indigo-600 py-4 rounded-2xl font-black text-xs uppercase shadow-lg transition-all">Guardar
+                URL</button>
+        </div>
+    </div>
+
+    <!-- PANTALLA ACCESO -->
+    <div id="setupScreen" class="flex-1 flex flex-col items-center justify-center p-6 fade-in">
+        <div class="app-container text-center space-y-10">
+            <h1 class="text-5xl font-black text-white italic uppercase tracking-tighter">COMPRAS <span
+                    class="text-indigo-500">DRC</span></h1>
+            <div class="bg-slate-900 p-8 rounded-[3rem] border border-slate-800 shadow-2xl space-y-6">
+
+                <div class="space-y-4">
+                    <p class="text-xs text-slate-400 font-bold uppercase tracking-widest text-left ml-2">CREAR TU PROPIA
+                        SALA</p>
+                    <input type="text" id="newRoomId" placeholder="MÁXIMO 5 CARACTERES" maxlength="5"
+                        class="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 text-white text-center font-mono font-bold uppercase outline-none focus:border-indigo-500 transition-all">
+                    <button onclick="createNewRoom()"
+                        class="w-full bg-indigo-600 py-5 rounded-2xl font-black text-sm uppercase shadow-lg active:scale-95 transition-all">Crear
+                        Nueva Sala</button>
+
+                    <div class="py-2">
+                        <hr class="border-slate-800">
+                    </div>
+                </div>
+                <div class="space-y-4">
+                    <input type="text" id="joinRoomId" placeholder="CÓDIGO DE SALA"
+                        class="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 text-white text-center font-mono font-bold uppercase outline-none focus:border-indigo-500 transition-all">
+                    <button onclick="joinExistingRoom()"
+                        class="w-full bg-slate-800 py-4 rounded-2xl font-black text-sm uppercase border border-slate-700 active:scale-95 transition-all">Ingresar</button>
+                </div>
+                <div id="recentRoomsContainer" class="hidden pt-4 border-t border-slate-800 space-y-3 text-left">
+                    <p class="text-[9px] text-slate-500 font-black uppercase ml-1">Salas Recientes</p>
+                    <div id="recentRoomsList" class="flex flex-col gap-2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANTALLA MENÚ (DASHBOARD) -->
+    <div id="menuScreen" class="hidden flex-1 flex flex-col items-center justify-center p-6 fade-in">
+        <div class="app-container w-full space-y-8">
+            <div class="text-center space-y-2">
+                <h2 class="text-3xl font-black text-white italic uppercase tracking-tighter">¿QUÉ VAMOS A HACER?</h2>
+                <p id="menuRoomDisplay" class="text-[10px] text-slate-500 font-mono font-black uppercase">SALA: ---</p>
+            </div>
+            
+            <div class="grid gap-6">
+                <!-- Tarjeta Lista de Compras -->
+                <button onclick="showShoppingList()" class="group relative bg-slate-900 border border-slate-800 p-8 rounded-[2.5rem] shadow-2xl text-left transition-all hover:border-indigo-500 active:scale-95 overflow-hidden">
+                    <div class="absolute -right-4 -top-4 w-32 h-32 bg-indigo-600/10 rounded-full blur-3xl group-hover:bg-indigo-600/20 transition-all"></div>
+                    <div class="relative z-10 flex flex-col gap-4">
+                        <div class="w-12 h-12 bg-indigo-600 rounded-2xl flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01m-.01 4h.01" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-black text-white italic uppercase tracking-tighter">Lista de Compras</h3>
+                            <p class="text-xs text-slate-400 italic">Planifica lo que necesitas comprar antes de ir.</p>
+                        </div>
+                    </div>
+                </button>
+
+                <!-- Tarjeta Calculadora -->
+                <button onclick="showCalculator()" class="group relative bg-slate-900 border border-slate-800 p-8 rounded-[2.5rem] shadow-2xl text-left transition-all hover:border-emerald-500 active:scale-95 overflow-hidden">
+                    <div class="absolute -right-4 -top-4 w-32 h-32 bg-emerald-600/10 rounded-full blur-3xl group-hover:bg-emerald-600/20 transition-all"></div>
+                    <div class="relative z-10 flex flex-col gap-4">
+                        <div class="w-12 h-12 bg-emerald-600 rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-black text-white italic uppercase tracking-tighter">Calculadora</h3>
+                            <p class="text-xs text-slate-400 italic">Calcula el total real mientras recorres las góndolas.</p>
+                        </div>
+                    </div>
+                </button>
+            </div>
+
+            <button onclick="exitRoom()" class="w-full py-4 text-slate-500 text-[10px] font-black uppercase tracking-[0.2em] hover:text-white transition-colors">Abandonar Sala</button>
+        </div>
+    </div>
+
+    <!-- PANTALLA LISTA DE COMPRAS (PLANIFICACIÓN) -->
+    <div id="shoppingListScreen" class="hidden flex-col min-h-screen fade-in">
+        <header class="bg-slate-900/80 backdrop-blur-md border-b border-indigo-900/30 p-4 sticky top-0 z-50">
+            <div class="app-container flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <button onclick="showScreen('menuScreen')" class="p-2 bg-slate-800 rounded-xl text-slate-400 active:scale-90 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>
+                    </button>
+                    <div>
+                        <h1 class="text-xl font-black text-white italic tracking-tighter">PLANIFICADOR</h1>
+                        <p id="listRoomDisplay" class="text-[9px] text-slate-500 font-mono font-black uppercase">SALA: ---</p>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="exitRoom()" title="Salir de la Sala" class="bg-red-600/20 text-red-400 p-2.5 rounded-xl border border-red-500/30 active:scale-90 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                    </button>
+                    <button onclick="handleShare()" class="bg-indigo-600/20 text-indigo-400 p-2.5 rounded-xl border border-indigo-500/30 active:scale-90 transition">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M15 8a3 3 0 10-2.977-2.63l-4.94 2.47a3 3 0 100 4.319l4.94 2.47a3 3 0 10.683-1.866l-4.94-2.47a3.046 3.046 0 000-1.512l4.94-2.47A3 3 0 0015 8z" /></svg>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <main class="app-container p-4 pb-32">
+            <div class="bg-slate-900 p-6 rounded-[2.5rem] border border-slate-800 shadow-2xl mb-6 space-y-4">
+                <div class="flex gap-2">
+                    <input type="text" id="planItemName" placeholder="Ej: Arroz, Leche..." 
+                        class="flex-1 bg-slate-950 border border-slate-800 rounded-2xl p-4 text-white outline-none focus:border-indigo-500 text-lg">
+                    <button onclick="handleAddPlanItem()" class="bg-indigo-600 px-6 rounded-2xl font-black text-white shadow-lg active:scale-95 transition-all">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M12 4v16m8-8H4"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <div id="planListContainer" class="space-y-3">
+                <!-- Items de planificación -->
+            </div>
+        </main>
+
+        <footer class="fixed bottom-0 left-0 right-0 p-6 z-50 pointer-events-none">
+            <div class="app-container flex justify-center">
+                <button onclick="showCalculator()" class="pointer-events-auto bg-emerald-600 text-white px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-2xl shadow-emerald-500/20 active:scale-95 transition-all flex items-center gap-3">
+                    Ir a la Calculadora
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M14 5l7 7-7 7"/></svg>
+                </button>
+            </div>
+        </footer>
+    </div>
+
+    <!-- PANTALLA CALCULADORA (ACTUAL appScreen) -->
+    <div id="appScreen" class="hidden flex-col min-h-screen fade-in">
+        <div id="statusHeader"
+            class="bg-indigo-600 text-[9px] font-black py-1 text-center uppercase tracking-widest transition-all">
+            Conectando...</div>
+
+        <header class="bg-slate-900/80 backdrop-blur-md border-b border-indigo-900/30 p-4 sticky top-0 z-50">
+            <div class="app-container flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <button onclick="showScreen('menuScreen')" class="p-2 bg-slate-800 rounded-xl text-slate-400 active:scale-90 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>
+                    </button>
+                    <div>
+                        <h1 class="text-xl font-black text-white italic tracking-tighter">CALCULADORA</h1>
+                        <p id="roomDisplay" class="text-[9px] text-slate-500 font-mono font-black uppercase">SALA: ---</p>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="exitRoom()" title="Salir de la Sala" class="bg-red-600/20 text-red-400 p-2.5 rounded-xl border border-red-500/30 active:scale-90 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                    </button>
+                    <button onclick="exportToTxt()" title="Descargar Lista"
+                        class="bg-slate-800 text-emerald-400 p-2.5 rounded-xl border border-slate-700 active:scale-90 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                    </button>
+                    <button onclick="handleShare()" title="Compartir Link"
+                        class="bg-indigo-600/20 text-indigo-400 p-2.5 rounded-xl border border-indigo-500/30 active:scale-90 transition">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                            <path
+                                d="M15 8a3 3 0 10-2.977-2.63l-4.94 2.47a3 3 0 100 4.319l4.94 2.47a3 3 0 10.683-1.866l-4.94-2.47a3.046 3.046 0 000-1.512l4.94-2.47A3 3 0 0015 8z" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <main class="app-container p-4 pb-80">
+            <!-- Sugerencias del Plan (Nuevo) -->
+            <div id="planSuggestionsContainer" class="hidden mb-6 space-y-3">
+                <div class="flex items-center justify-between px-2">
+                    <h4 class="text-[10px] text-slate-500 font-black uppercase tracking-widest italic">De tu lista de compras</h4>
+                    <span id="planCountLabel" class="bg-indigo-600/20 text-indigo-400 text-[8px] px-2 py-0.5 rounded-full font-black">0 PENDIENTES</span>
+                </div>
+                <div id="planSuggestionsList" class="flex gap-3 overflow-x-auto pb-2 scrollbar-hide px-1">
+                    <!-- Chips de productos planificados -->
+                </div>
+            </div>
+
+            <!-- Global Discount Widget -->
+            <div
+                class="bg-indigo-900/20 p-4 rounded-3xl border border-indigo-500/30 mb-6 flex justify-between items-center gap-3">
+                <div class="flex-1">
+                    <label class="text-[10px] text-indigo-300 font-black uppercase tracking-widest block">Dcto.
+                        Billetera (Global)</label>
+                    <p class="text-[9px] text-indigo-400/70 font-bold uppercase tracking-tight">Ej: Modo, Mercadopago %
+                    </p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="number" id="globalDisc" placeholder="0" value="0" oninput="calculateAndRender()"
+                        class="bg-slate-950 border border-indigo-500/50 rounded-xl p-2 w-20 text-indigo-400 text-center font-bold text-lg outline-none focus:border-indigo-400">
+                    <span class="text-indigo-400 font-black text-xl">%</span>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 p-6 rounded-[2.5rem] border border-slate-800 shadow-2xl mb-6 space-y-4">
+                <input type="text" id="itemName" placeholder="¿Qué vas a comprar?"
+                    class="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 text-white outline-none focus:border-indigo-500 text-lg">
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="bg-slate-950 border border-slate-800 rounded-2xl p-2 flex flex-col items-center">
+                        <label class="text-[8px] text-slate-500 font-black uppercase tracking-widest">Precio $</label>
+                        <input type="number" id="itemPrice" placeholder="0"
+                            class="bg-transparent outline-none text-white text-center w-full font-bold text-lg">
+                    </div>
+                    <div class="bg-slate-950 border border-slate-800 rounded-2xl p-2 flex flex-col items-center">
+                        <label class="text-[8px] text-slate-500 font-black uppercase tracking-widest">Cant.</label>
+                        <input type="number" id="itemQty" value="1"
+                            class="bg-transparent outline-none text-white text-center w-full font-bold text-lg">
+                    </div>
+                    <div
+                        class="bg-slate-950 border border-slate-800 rounded-2xl p-2 flex flex-col items-center border-red-900/20">
+                        <label class="text-[8px] text-red-500 font-black uppercase tracking-widest">Desc %</label>
+                        <input type="number" id="itemDisc" placeholder="0"
+                            class="bg-transparent outline-none text-red-400 text-center w-full font-bold text-lg">
+                    </div>
+                </div>
+                <button id="mainAddBtn" onclick="handleAddItem()"
+                    class="w-full bg-indigo-600 py-4 rounded-2xl font-black text-sm uppercase tracking-widest shadow-lg active:scale-[0.98] transition-all">Agregar
+                    a la lista</button>
+                <button id="cancelEditBtn" onclick="cancelEdit()"
+                    class="hidden w-full bg-slate-800 text-slate-300 py-3 mt-2 rounded-2xl font-black text-xs uppercase tracking-widest border border-slate-700 active:scale-[0.98] transition-all">Cancelar
+                    Edición</button>
+            </div>
+            <div id="listContainer" class="space-y-4"></div>
+        </main>
+
+        <footer
+            class="fixed bottom-0 left-0 right-0 bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 p-6 z-50">
+            <div class="app-container flex justify-between items-end">
+                <div class="flex-1 mr-4">
+                    <p class="text-[10px] text-slate-500 font-black uppercase mb-1 tracking-widest italic">Total
+                        Estimado</p>
+                    <h2 id="finalTotal" class="text-5xl font-black text-green-500 tracking-tighter leading-none">$0.00
+                    </h2>
+                    <div class="mt-4 flex gap-2">
+                        <div
+                            class="bg-slate-900 border border-slate-800 rounded-xl px-2 py-1.5 flex flex-col items-center flex-1">
+                            <span class="text-[8px] text-indigo-400 font-black uppercase tracking-tighter">2
+                                Cuotas</span>
+                            <span id="gocuotas-2" class="text-xs font-bold text-slate-100">$0</span>
+                        </div>
+                        <div
+                            class="bg-slate-900 border border-slate-800 rounded-xl px-2 py-1.5 flex flex-col items-center flex-1">
+                            <span class="text-[8px] text-indigo-400 font-black uppercase tracking-tighter">3
+                                Cuotas</span>
+                            <span id="gocuotas-3" class="text-xs font-bold text-slate-100">$0</span>
+                        </div>
+                        <div
+                            class="bg-slate-900 border border-slate-800 rounded-xl px-2 py-1.5 flex flex-col items-center flex-1">
+                            <span class="text-[8px] text-indigo-400 font-black uppercase tracking-tighter">4
+                                Cuotas</span>
+                            <span id="gocuotas-4" class="text-xs font-bold text-slate-100">$0</span>
+                        </div>
+                    </div>
+                </div>
+                <button onclick="clearAllData()"
+                    class="bg-red-500/10 text-red-500 p-5 rounded-3xl border border-red-500/20 active:scale-90 transition self-center">
+                    <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path
+                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                            stroke-width="2.5" />
+                    </svg>
+                </button>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        let items = [];
+        let planItems = [];
+        let db = null;
+        let roomId = null;
+        let unsubscribeItems = null;
+        let unsubscribePlan = null;
+        let isLocalMode = false;
+        let appId = typeof __app_id !== 'undefined' ? __app_id : 'drc-global-sync-v31';
+        let editingItemId = null;
+
+        // Detector de errores visual para diagnóstico
+        window.onerror = function(msg, url, line) {
+            const errDiv = document.createElement('div');
+            errDiv.style = "position:fixed; top:0; left:0; width:100%; background:rgba(220,38,38,0.9); color:white; p:10px; font-size:10px; z-index:9999; font-family:monospace; padding:10px;";
+            errDiv.innerText = "ERROR: " + msg + " (Línea: " + line + ")";
+            document.body.appendChild(errDiv);
+        };
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            const m = document.getElementById('toastMsg');
+            if (t && m) { m.innerText = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3000); }
+        }
+
+        function updateStatus(text, color) {
+            const el = document.getElementById('statusHeader');
+            if (el) { el.innerText = text; el.className = `${color} text-white text-[9px] font-black py-1 text-center uppercase tracking-widest transition-all`; }
+        }
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyAyeT8rZEWlG2QxNEnmu0uR0413sf0-SOM",
+            authDomain: "lista-de-compras-c8463.firebaseapp.com",
+            projectId: "lista-de-compras-c8463",
+            storageBucket: "lista-de-compras-c8463.firebasestorage.app",
+            messagingSenderId: "546369565196",
+            appId: "1:546369565196:web:5489fbb98e37235645b429",
+            measurementId: "G-R6BDV55VFT"
+        };
+
+        async function initApp() {
+            try {
+                if (!roomId) return showScreen('setupScreen');
+                
+                showScreen('menuScreen');
+                document.getElementById('menuRoomDisplay').innerText = `SALA: ${roomId}`;
+                document.getElementById('roomDisplay').innerText = `SALA: ${roomId}`;
+                document.getElementById('listRoomDisplay').innerText = `SALA: ${roomId}`;
+                
+                // Persistencia de URL
+                const url = new URL(window.location);
+                url.searchParams.set('room', roomId);
+                window.history.replaceState({}, '', url);
+                localStorage.setItem('drc_last_room', roomId);
+
+                updateStatus("Sincronizando...", "bg-indigo-600");
+                
+                if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+                const auth = firebase.auth();
+                db = firebase.firestore();
+                db.settings({ experimentalForceLongPolling: true });
+
+                const user = auth.currentUser || (await auth.signInAnonymously()).user;
+                if (user) {
+                    updateStatus("ONLINE - SYNC ACTIVA", "bg-green-600");
+                    startListening();
+                }
+            } catch (e) {
+                console.error(e);
+                isLocalMode = true;
+                updateStatus("MODO LOCAL", "bg-amber-600");
+                loadLocalData();
+            }
+        }
+
+        function startListening() {
+            if (unsubscribeItems) unsubscribeItems();
+            if (unsubscribePlan) unsubscribePlan();
+
+            const itemsRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items');
+            unsubscribeItems = itemsRef.onSnapshot(snapshot => {
+                const temp = [];
+                snapshot.forEach(docSnap => {
+                    const d = docSnap.data();
+                    if (d.roomId === roomId) temp.push({ id: docSnap.id, ...d });
+                });
+                items = temp.sort((a, b) => b.createdAt - a.createdAt);
+                calculateAndRender();
+            });
+
+            const planRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('plan_items');
+            unsubscribePlan = planRef.onSnapshot(snapshot => {
+                const temp = [];
+                snapshot.forEach(docSnap => {
+                    const d = docSnap.data();
+                    if (d.roomId === roomId) temp.push({ id: docSnap.id, ...d });
+                });
+                planItems = temp.sort((a, b) => b.createdAt - a.createdAt);
+                renderPlanList();
+            });
+        }
+
+        function loadLocalData() {
+            items = JSON.parse(localStorage.getItem(`drc_local_v31_items_${roomId}`) || '[]');
+            planItems = JSON.parse(localStorage.getItem(`drc_local_v31_plan_${roomId}`) || '[]');
+            calculateAndRender();
+            renderPlanList();
+        }
+
+        function saveLocalData() {
+            if (isLocalMode) {
+                localStorage.setItem(`drc_local_v31_items_${roomId}`, JSON.stringify(items));
+                localStorage.setItem(`drc_local_v31_plan_${roomId}`, JSON.stringify(planItems));
+            }
+        }
+
+        // --- LÓGICA DE PLANIFICACIÓN (SHOPPING LIST) ---
+
+        async function handleAddPlanItem() {
+            const name = document.getElementById('planItemName').value.trim();
+            if (!name) return;
+
+            const data = { roomId, name, checked: false, createdAt: Date.now() };
+
+            if (!isLocalMode && db) {
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('plan_items').add(data);
+            } else {
+                planItems.unshift({ ...data, id: Date.now().toString() });
+                saveLocalData();
+                renderPlanList();
+            }
+            document.getElementById('planItemName').value = "";
+            showToast("Agregado al plan");
+        }
+
+        async function togglePlanItemCheck(id, status) {
+            if (!isLocalMode && db && id.length > 15) {
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('plan_items').doc(id).update({ checked: !status });
+            } else {
+                planItems = planItems.map(i => i.id === id ? { ...i, checked: !status } : i);
+                saveLocalData();
+                renderPlanList();
+            }
+        }
+
+        async function deletePlanItem(id) {
+            if (!isLocalMode && db && id.length > 15) {
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('plan_items').doc(id).delete();
+            } else {
+                planItems = planItems.filter(i => i.id !== id);
+                saveLocalData();
+                renderPlanList();
+            }
+        }
+
+        function moveToCalculator(id) {
+            const item = planItems.find(i => i.id === id);
+            if (!item) return;
+            
+            // Llenamos los campos de la calculadora y cambiamos de pantalla
+            document.getElementById('itemName').value = item.name;
+            document.getElementById('itemPrice').value = "";
+            document.getElementById('itemQty').value = "1";
+            document.getElementById('itemDisc').value = "";
+            
+            showScreen('appScreen');
+            showToast(`Configurando: ${item.name}`);
+            
+            // Auto-focus en el precio después de una breve pausa para la transición
+            setTimeout(() => {
+                const priceInput = document.getElementById('itemPrice');
+                if (priceInput) priceInput.focus();
+            }, 500);
+        }
+
+        function renderPlanList() {
+            const container = document.getElementById('planListContainer');
+            if (!container) return;
+            container.innerHTML = "";
+
+            if (planItems.length === 0) {
+                container.innerHTML = `<div class="text-center text-slate-700 py-16 italic border-2 border-dashed border-slate-900 rounded-[2.5rem]">No hay planes todavía.</div>`;
+                return;
+            }
+
+            planItems.forEach(item => {
+                const card = document.createElement('div');
+                card.className = `p-4 rounded-3xl border transition-all duration-300 ${item.checked ? 'bg-slate-900/30 border-slate-800 opacity-50' : 'bg-slate-900 border-slate-700 shadow-xl'}`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3 flex-1 overflow-hidden cursor-pointer" onclick="togglePlanItemCheck('${item.id}', ${item.checked})">
+                            <div class="flex-shrink-0 w-8 h-8 rounded-xl border-2 border-indigo-500 flex items-center justify-center transition-colors ${item.checked ? 'bg-indigo-500' : 'bg-slate-950'}">
+                                ${item.checked ? '<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="4" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>' : ''}
+                            </div>
+                            <span class="font-bold text-lg ${item.checked ? 'text-slate-500 line-through' : 'text-slate-100'} truncate">${item.name}</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button onclick="moveToCalculator('${item.id}')" class="bg-emerald-600/20 text-emerald-400 p-2 rounded-xl border border-emerald-500/30 active:scale-90 transition" title="Pasar a Calculadora">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                            </button>
+                            <button onclick="deletePlanItem('${item.id}')" class="bg-red-900/20 text-red-500 p-2 rounded-xl border border-red-900/30 active:scale-90 transition">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                            </button>
+                        </div>
+                    </div>`;
+                container.appendChild(card);
+            });
+
+            renderSuggestions(); // Actualizar sugerencias al renderizar calculadora
+        }
+
+        function renderSuggestions() {
+            const sugContainer = document.getElementById('planSuggestionsContainer');
+            const sugList = document.getElementById('planSuggestionsList');
+            const countLabel = document.getElementById('planCountLabel');
+            if (!sugList) return;
+
+            // Filtrar ítems del plan que NO están en la lista de comprados (con seguridad)
+            const pending = planItems.filter(p => {
+                if (!p.name) return false;
+                return !items.some(i => i.name && i.name.toLowerCase() === p.name.toLowerCase());
+            });
+
+            if (pending.length === 0) {
+                sugContainer.classList.add('hidden');
+                return;
+            }
+
+            sugContainer.classList.remove('hidden');
+            countLabel.innerText = `${pending.length} PENDIENTES`;
+            sugList.innerHTML = "";
+
+            pending.forEach(p => {
+                const chip = document.createElement('button');
+                chip.className = "flex-shrink-0 bg-slate-900 border border-slate-800 px-5 py-3 rounded-2xl text-xs font-bold text-white shadow-xl hover:border-indigo-500 transition-all active:scale-95";
+                chip.innerHTML = `
+                    <div class="flex items-center gap-2">
+                        <div class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></div>
+                        <span>${p.name}</span>
+                    </div>`;
+                chip.onclick = () => moveToCalculator(p.id);
+                sugList.appendChild(chip);
+            });
+        }
+
+        // --- LÓGICA DE CALCULADORA (EXISTENTE) ---
+
+        function calculateAndRender() {
+            const globalDisc = parseFloat(document.getElementById('globalDisc')?.value) || 0;
+            const container = document.getElementById('listContainer');
+            if (!container) return;
+            container.innerHTML = "";
+            let subtotal = 0;
+            if (items.length === 0) container.innerHTML = `<div class="text-center text-slate-700 py-16 italic border-2 border-dashed border-slate-900 rounded-[2.5rem]">Carrito vacío.</div>`;
+
+            items.forEach(item => {
+                const net = item.price * (1 - (item.disc / 100));
+                const itemTotal = net * item.qty;
+                subtotal += itemTotal;
+                const card = document.createElement('div');
+                card.className = `p-4 rounded-3xl border transition-all duration-300 ${item.checked ? 'bg-slate-900/30 border-slate-800 opacity-50' : 'bg-slate-900 border-slate-700 shadow-xl'}`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-2 overflow-hidden">
+                        <div class="flex items-center gap-3 flex-1 overflow-hidden cursor-pointer" onclick="toggleItemCheck('${item.id}', ${item.checked})">
+                            <div class="flex-shrink-0 w-9 h-9 rounded-2xl border-2 border-indigo-500 flex items-center justify-center transition-colors ${item.checked ? 'bg-indigo-500' : 'bg-slate-950'}">
+                                ${item.checked ? '<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="4" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>' : ''}
+                            </div>
+                            <div class="truncate">
+                                <span class="font-black block text-lg leading-tight ${item.checked ? 'text-slate-500' : 'text-slate-100'} tracking-tight">${item.name}</span>
+                                ${item.disc > 0 ? `<span class="text-[9px] text-red-400 font-black uppercase tracking-tighter">-${item.disc}% OFF</span>` : ''}
+                                <span class="text-[9px] text-slate-500 font-bold uppercase tracking-tighter">Cant: ${item.qty} x $${item.price}</span>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-indigo-400 font-black text-xl tracking-tighter">$${itemTotal.toFixed(2)}</span>
+                            <div class="flex flex-col gap-1 ml-1" onclick="event.stopPropagation()">
+                                <button onclick="editItem('${item.id}')" class="bg-indigo-600/20 text-indigo-400 p-1.5 rounded-lg border border-indigo-500/30 active:scale-90 transition">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                                </button>
+                                <button onclick="deleteItem('${item.id}')" class="bg-red-900/20 text-red-500 p-1.5 rounded-lg border border-red-900/30 active:scale-90 transition">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>`;
+                container.appendChild(card);
+            });
+            const finalTotal = subtotal * (1 - (globalDisc / 100));
+            document.getElementById('finalTotal').innerText = `$${finalTotal.toFixed(2)}`;
+
+            if (document.getElementById('gocuotas-2')) {
+                document.getElementById('gocuotas-2').innerText = `$${(finalTotal / 2).toFixed(2)}`;
+                document.getElementById('gocuotas-3').innerText = `$${(finalTotal / 3).toFixed(2)}`;
+                document.getElementById('gocuotas-4').innerText = `$${(finalTotal / 4).toFixed(2)}`;
+            }
+
+            renderSuggestions(); // Actualizar sugerencias al renderizar calculadora
+        }
+
+        async function handleAddItem() {
+            const name = document.getElementById('itemName').value;
+            const price = parseFloat(document.getElementById('itemPrice').value) || 0;
+            const qty = parseInt(document.getElementById('itemQty').value) || 1;
+            const disc = parseFloat(document.getElementById('itemDisc').value) || 0;
+            if (!name.trim()) return;
+
+            if (editingItemId) {
+                if (!isLocalMode && db && editingItemId.length > 15) {
+                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items').doc(editingItemId).update({
+                        name: name.trim(), price, qty, disc
+                    });
+                } else {
+                    items = items.map(i => i.id === editingItemId ? { ...i, name: name.trim(), price, qty, disc } : i);
+                    saveLocalData(); calculateAndRender();
+                }
+                showToast("Cambios guardados");
+                cancelEdit();
+            } else {
+                const data = { roomId, name: name.trim(), price, qty, disc, checked: false, createdAt: Date.now() };
+                if (!isLocalMode && db) await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items').add(data);
+                else { items.unshift({ ...data, id: Date.now().toString() }); saveLocalData(); calculateAndRender(); }
+                showToast("Dato agregado");
+                cancelEdit();
+            }
+        }
+
+        function editItem(id) {
+            const item = items.find(i => i.id === id);
+            if (!item) return;
+            editingItemId = id;
+            document.getElementById('itemName').value = item.name;
+            document.getElementById('itemPrice').value = item.price || "";
+            document.getElementById('itemQty').value = item.qty || 1;
+            document.getElementById('itemDisc').value = item.disc || "";
+            document.getElementById('mainAddBtn').innerText = "GUARDAR CAMBIOS";
+            document.getElementById('mainAddBtn').classList.replace('bg-indigo-600', 'bg-emerald-600');
+            document.getElementById('cancelEditBtn').classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function cancelEdit() {
+            editingItemId = null;
+            document.getElementById('itemName').value = "";
+            document.getElementById('itemPrice').value = "";
+            document.getElementById('itemQty').value = "1";
+            document.getElementById('itemDisc').value = "";
+            document.getElementById('mainAddBtn').innerText = "Agregar a la lista";
+            document.getElementById('mainAddBtn').classList.replace('bg-emerald-600', 'bg-indigo-600');
+            document.getElementById('cancelEditBtn').classList.add('hidden');
+        }
+
+        async function deleteItem(id) {
+            if (!confirm("¿Eliminar este artículo individual?")) return;
+            if (!isLocalMode && db && id.length > 15) {
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items').doc(id).delete();
+            } else {
+                items = items.filter(i => i.id !== id);
+                saveLocalData(); calculateAndRender();
+            }
+            showToast("Artículo borrado");
+        }
+
+        async function toggleItemCheck(id, status) {
+            if (!isLocalMode && db && id.length > 15) await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items').doc(id).update({ checked: !status });
+            else { items = items.map(i => i.id === id ? { ...i, checked: !status } : i); saveLocalData(); calculateAndRender(); }
+        }
+
+        async function clearAllData() {
+            if (!items.length || !confirm("¿Vaciar sala?")) return;
+            if (!isLocalMode && db) {
+                const batch = db.batch();
+                items.forEach(i => { if (i.id.length > 15) batch.delete(db.collection('artifacts').doc(appId).collection('public').doc('data').collection('items').doc(i.id)); });
+                await batch.commit();
+            } else { items = []; saveLocalData(); calculateAndRender(); }
+            showToast("SALA VACIADA");
+        }
+
+        // --- NAVEGACIÓN Y UTILIDADES ---
+
+        function showShoppingList() { showScreen('shoppingListScreen'); }
+        function showCalculator() { showScreen('appScreen'); }
+
+        function showScreen(s) {
+            document.getElementById('setupScreen').classList.toggle('hidden', s !== 'setupScreen');
+            document.getElementById('menuScreen').classList.toggle('hidden', s !== 'menuScreen');
+            document.getElementById('shoppingListScreen').classList.toggle('hidden', s !== 'shoppingListScreen');
+            document.getElementById('appScreen').classList.toggle('hidden', s !== 'appScreen');
+            if (s === 'setupScreen') loadHistory();
+        }
+
+        function handleShare() {
+            const currentUrl = window.location.href;
+            if (currentUrl.includes('blob:') || currentUrl.includes('usercontent.goog')) {
+                const savedUrl = localStorage.getItem('drc_base_url');
+                if (savedUrl) copyLinkWithBase(savedUrl);
+                else document.getElementById('urlConfigModal').classList.remove('hidden');
+            } else copyLinkWithBase(currentUrl.split('?')[0]);
+        }
+
+        function saveBaseUrl() {
+            let url = document.getElementById('baseUrlInput').value.trim();
+            if (!url) return;
+            if (!url.startsWith('http')) url = 'https://' + url;
+            localStorage.setItem('drc_base_url', url);
+            document.getElementById('urlConfigModal').classList.add('hidden');
+            copyLinkWithBase(url);
+        }
+
+        function copyLinkWithBase(base) {
+            const fullUrl = base.replace(/\/$/, "") + "?room=" + roomId;
+            const dummy = document.createElement('textarea');
+            document.body.appendChild(dummy); dummy.value = fullUrl; dummy.select();
+            document.execCommand('copy'); document.body.removeChild(dummy);
+            showToast("LINK REAL COPIADO");
+        }
+
+        function exportToTxt() {
+            if (items.length === 0) return showToast("NADA QUE DESCARGAR");
+            const globalDisc = parseFloat(document.getElementById('globalDisc')?.value) || 0;
+            let subtotal = 0;
+            let t = `REPORTE DE COMPRAS DRC - SALA: ${roomId}\n==========================================\n\n`;
+            items.forEach((i, idx) => {
+                const net = i.price * (1 - (i.disc / 100));
+                subtotal += net * i.qty;
+                t += `${idx + 1}. ${i.name.toUpperCase()} ${i.checked ? '[COMPRADO]' : '[PENDIENTE]'}\n`;
+                t += `   Precio: $${i.price.toFixed(2)} | Cant: ${i.qty} | Desc: ${i.disc}%\n`;
+                t += `   Subtotal: $${(net * i.qty).toFixed(2)}\n\n`;
+            });
+            if (globalDisc > 0) t += `DESCUENTO BILLETERA APLICADO: ${globalDisc}%\n`;
+            t += `TOTAL ESTIMADO: ${document.getElementById('finalTotal').innerText}\n`;
+            const finalTotal = subtotal * (1 - (globalDisc / 100));
+            t += `\nPagando con GO Cuotas:\n2 cuotas de $${(finalTotal / 2).toFixed(2)}\n3 cuotas de $${(finalTotal / 3).toFixed(2)}\n4 cuotas de $${(finalTotal / 4).toFixed(2)}\n`;
+            const blob = new Blob([t], { type: 'text/plain' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob); a.download = `DRC_${roomId}.txt`; a.click();
+            showToast("ARCHIVO TXT GENERADO");
+        }
+
+        function createNewRoom() {
+            let customId = document.getElementById('newRoomId')?.value.trim().toUpperCase() || '';
+            if (customId) {
+                customId = customId.substring(0, 5);
+                roomId = 'DRC-' + customId;
+            } else {
+                roomId = 'DRC-' + Math.random().toString(36).substring(2, 7).toUpperCase();
+            }
+            saveHistory(roomId);
+            initApp();
+        }
+        function joinExistingRoom() { let i = document.getElementById('joinRoomId').value.trim().toUpperCase(); if (i) { roomId = i; saveHistory(roomId); initApp(); } }
+        function exitRoom() { 
+            if (unsubscribeItems) unsubscribeItems(); 
+            if (unsubscribePlan) unsubscribePlan(); 
+            roomId = null; 
+            localStorage.removeItem('drc_last_room');
+            const url = new URL(window.location);
+            url.searchParams.delete('room');
+            window.history.replaceState({}, '', url);
+            showScreen('setupScreen'); 
+        }
+
+        function saveHistory(id) { let h = JSON.parse(localStorage.getItem('drc_v31_history') || '[]'); h = h.filter(x => x !== id); h.unshift(id); localStorage.setItem('drc_v31_history', JSON.stringify(h.slice(0, 5))); }
+        function loadHistory() {
+            const h = JSON.parse(localStorage.getItem('drc_v31_history') || '[]');
+            const list = document.getElementById('recentRoomsList');
+            if (h.length > 0) {
+                document.getElementById('recentRoomsContainer').classList.remove('hidden');
+                list.innerHTML = "";
+                h.forEach(id => {
+                    const b = document.createElement('button');
+                    b.className = "w-full bg-slate-800/40 p-4 rounded-2xl border border-slate-800 text-xs font-mono font-bold text-slate-400 text-left flex justify-between active:scale-95 transition-all";
+                    b.innerHTML = `<span>${id}</span> <span class="text-indigo-500 font-black uppercase text-[9px]">Ingresar</span>`;
+                    b.onclick = () => { roomId = id; initApp(); };
+                    list.appendChild(b);
+                });
+            } else document.getElementById('recentRoomsContainer').classList.add('hidden');
+        }
+
+        window.onload = () => { 
+            loadHistory(); 
+            const r = new URLSearchParams(window.location.search).get('room'); 
+            const last = localStorage.getItem('drc_last_room');
+            if (r) { 
+                roomId = r; 
+                initApp(); 
+            } else if (last) {
+                // Auto-restaurar si se cerró accidentalmente el proceso
+                roomId = last;
+                initApp();
+            }
+        };
+    </script>
+</body>
+</html>
