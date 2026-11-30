@@ -1042,12 +1042,16 @@
       showScreen('appScreen');
       el('itemName').focus();
     } else if (action === 'delete') {
-      if (confirm('¿Eliminar este artículo?')) deleteDoc('items', id);
+      var target = items.find(function (x) { return String(x.id) === String(id); });
+      if (!target) return;
+      if (confirm('¿Estás seguro de eliminar "' + String(target.name).slice(0, 60) + '"?')) deleteDoc('items', id);
     } else if (action === 'plan-check') {
       var plan = planItems.find(function (x) { return String(x.id) === String(id); });
       if (plan) updateDoc('plan', id, { checked: !plan.checked });
     } else if (action === 'plan-delete') {
-      if (confirm('¿Eliminar del plan?')) deleteDoc('plan', id);
+      var planTarget = planItems.find(function (x) { return String(x.id) === String(id); });
+      if (!planTarget) return;
+      if (confirm('¿Estás seguro de eliminar "' + String(planTarget.name).slice(0, 60) + '" del plan?')) deleteDoc('plan', id);
     } else if (action === 'plan-move') {
       var selected = planItems.find(function (x) { return String(x.id) === String(id); });
       if (!selected) return;
