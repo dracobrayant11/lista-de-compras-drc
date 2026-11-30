@@ -444,6 +444,7 @@
   var online = true;
   var flushing = false;
   var revision = 0;
+  var confirmedIds = Object.create(null);
 
   var firebaseConfig = {
     apiKey: 'AIzaSyAyeT8rZEWlG2QxNEnmu0uR0413sf0-SOM',
@@ -748,6 +749,7 @@
         } else if (op.op === 'delete') {
           await db.collection(roomPath(op.kind)).doc(op.docId).delete();
         }
+        if (op.docId) confirmedIds[op.docId] = Date.now() + 1000;
         pending.shift();
         writePending();
       }
@@ -763,12 +765,16 @@
     var local = (kind === 'items' ? items : planItems).slice();
     var map = {};
     var recent = {};
-    var cutoff = Date.now() - 30000;
+    var nowTs = Date.now();
+    var cutoff = nowTs - 30000;
     local.forEach(function (doc) {
       var id = String(doc.id);
       map[id] = doc;
-      // Un snapshot viejo no puede borrar un cambio que acabamos de hacer.
-      if (Number(doc.updatedAt) > cutoff) recent[id] = doc;
+      // Solo protegemos mientras el cambio no fue confirmado por Firestore
+      // (y 1 segundo después). Así una eliminación de otro celular llega rápido.
+      var protectedUntil = confirmedIds[id] || 0;
+      var stillProtected = protectedUntil === 0 || protectedUntil > nowTs;
+      if (Number(doc.updatedAt) > cutoff && stillProtected) recent[id] = doc;
     });
     snapshot.forEach(function (docSnap) {
       var remote = normalizeDoc(Object.assign({ id: docSnap.id }, docSnap.data()));
