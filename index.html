@@ -125,6 +125,7 @@
     <div id="toast"
         class="bg-indigo-600 text-white px-6 py-3 rounded-2xl shadow-2xl font-black text-[10px] uppercase tracking-widest flex items-center gap-3 border border-indigo-400 backdrop-blur-md">
         <span id="toastMsg">Acción completada</span>
+        <button id="toastUndo" class="hidden underline text-white" aria-label="Deshacer acción">Deshacer</button>
     </div>
 
     <!-- MODAL URL CONFIG -->
@@ -445,6 +446,8 @@
   var heartbeatTimer = null;
   var deviceId = null;
   var lastPresenceCount = 0;
+  var statusText = '';
+  var statusColor = '';
   var online = true;
   var flushing = false;
   var revision = 0;
@@ -483,7 +486,9 @@
     return Math.max(1, Math.round(bounded(value, 1, 1, 999999)));
   }
 
-  function money(value) { return '$' + (Number(value) || 0).toFixed(2); }
+  function money(value) {
+    return '$' + (Number(value) || 0).toFixed(2).replace('.', ',');
+  }
 
   function uid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -529,6 +534,7 @@
   function writePending() {
     try { localStorage.setItem('drc_v2_pending_' + roomId, JSON.stringify(pending)); }
     catch (error) { console.warn('No se pudo guardar la cola de sincronización', error); }
+    paintStatus();
   }
 
   function roomPath(kind, rid) {
@@ -558,21 +564,45 @@
     return doc;
   }
 
-  function setStatus(text, color) {
+  function paintStatus() {
     var node = el('statusHeader');
     if (!node) return;
-    node.innerText = text;
-    node.className = color + ' text-white text-[9px] font-black py-1 text-center uppercase tracking-widest transition-all';
+    var suffix = pending.length
+      ? ' · ' + pending.length + ' PENDIENTE' + (pending.length === 1 ? '' : 'S')
+      : '';
+    node.innerText = statusText + suffix;
+    node.className = statusColor + ' text-white text-[9px] font-black py-1 text-center uppercase tracking-widest transition-all';
   }
 
-  function toast(message) {
+  function setStatus(text, color) {
+    statusText = text;
+    statusColor = color;
+    paintStatus();
+  }
+
+  function toast(message, onUndo) {
     var node = el('toast');
     var label = el('toastMsg');
+    var undo = el('toastUndo');
     if (!node || !label) return;
     label.textContent = message;
+    if (undo) undo.classList.toggle('hidden', typeof onUndo !== 'function');
+    toast.undo = typeof onUndo === 'function' ? onUndo : null;
     node.classList.add('show');
     clearTimeout(toast.timer);
-    toast.timer = setTimeout(function () { node.classList.remove('show'); }, 3000);
+    toast.timer = setTimeout(function () {
+      node.classList.remove('show');
+      if (undo) undo.classList.add('hidden');
+      toast.undo = null;
+    }, onUndo ? 5000 : 3000);
+  }
+
+  function undoDelete(kind, doc, index) {
+    var list = (kind === 'items' ? items : planItems).slice();
+    list.splice(Math.min(index, list.length), 0, doc);
+    setLocal(kind, list);
+    queueOp({ kind: kind, op: 'set', docId: doc.id, data: doc });
+    toast('CAMBIO DESHECHO');
   }
 
   function showScreen(screen) {
@@ -1134,14 +1164,22 @@
     } else if (action === 'delete') {
       var target = items.find(function (x) { return String(x.id) === String(id); });
       if (!target) return;
-      if (confirm('¿Estás seguro de eliminar "' + String(target.name).slice(0, 60) + '"?')) deleteDoc('items', id);
+      if (confirm('¿Estás seguro de eliminar "' + String(target.name).slice(0, 60) + '"?')) {
+        var index = items.findIndex(function (x) { return String(x.id) === String(id); });
+        deleteDoc('items', id);
+        toast('ARTÍCULO ELIMINADO', function () { undoDelete('items', target, index); });
+      }
     } else if (action === 'plan-check') {
       var plan = planItems.find(function (x) { return String(x.id) === String(id); });
       if (plan) updateDoc('plan', id, { checked: !plan.checked });
     } else if (action === 'plan-delete') {
       var planTarget = planItems.find(function (x) { return String(x.id) === String(id); });
       if (!planTarget) return;
-      if (confirm('¿Estás seguro de eliminar "' + String(planTarget.name).slice(0, 60) + '" del plan?')) deleteDoc('plan', id);
+      if (confirm('¿Estás seguro de eliminar "' + String(planTarget.name).slice(0, 60) + '" del plan?')) {
+        var planIndex = planItems.findIndex(function (x) { return String(x.id) === String(id); });
+        deleteDoc('plan', id);
+        toast('PRODUCTO QUITADO DEL PLAN', function () { undoDelete('plan', planTarget, planIndex); });
+      }
     } else if (action === 'plan-move') {
       var selected = planItems.find(function (x) { return String(x.id) === String(id); });
       if (!selected) return;
@@ -1225,6 +1263,12 @@
 
   el('supportQr').src = QR_DATA;
   el('globalDisc').addEventListener('input', renderItems);
+  el('toastUndo').addEventListener('click', function () {
+    var callback = toast.undo;
+    toast.undo = null;
+    el('toastUndo').classList.add('hidden');
+    if (callback) callback();
+  });
 
   window.onload = function () {
     loadHistory();
