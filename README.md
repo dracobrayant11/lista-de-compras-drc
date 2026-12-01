@@ -30,6 +30,13 @@ https://listadecomprasdr.netlify.app
 3. Al reconectar se reanuda la suscripción y se fusionan los cambios por ID y `updatedAt` (último cambio gana).
 4. Bloquear el celular ya no pierde la lista: el estado sobrevive porque siempre está en el almacenamiento local.
 
+## Salas y presencia
+
+- Cada dispositivo se registra en `rooms/{roomId}/presence` con un ID propio y un latido cada 30 s.
+- Si el otro participante aprieta **Abandonar Sala**, quien queda ve el aviso *"Tu compañero salió de la sala. Ahora estás en modo local"* y el estado pasa a `MODO LOCAL · SIN COMPAÑEROS`.
+- Cuando **todos salen explícitamente**, se borran `items` y `plan` de esa sala. El código queda limpio y se puede usar de nuevo.
+- **No hay borrado por pérdida de señal ni por timeout**: si se cierra la app sin apretar el botón, la sala conserva los datos.
+
 ## Despliegue
 
-El sitio original se subió con Netlify Drop, que no actualiza la URL existente. Para publicar esta versión manteniendo la misma dirección hay que conectar el repo al proyecto de Netlify mediante GitHub App (en *Project configuration → Build & deploy → Link repository*).
+El repo está conectado al proyecto de Netlify (`listadecomprasdr`) mediante GitHub App. Cada `git push` a `main` publica automáticamente en `https://listadecomprasdr.netlify.app`. Build command vacío, publish directory `.`.

@@ -441,6 +441,10 @@
   var editingItemId = null;
   var unsubItems = null;
   var unsubPlan = null;
+  var unsubPresence = null;
+  var heartbeatTimer = null;
+  var deviceId = null;
+  var lastPresenceCount = 0;
   var online = true;
   var flushing = false;
   var revision = 0;
@@ -527,8 +531,18 @@
     catch (error) { console.warn('No se pudo guardar la cola de sincronización', error); }
   }
 
-  function roomPath(kind) {
-    return 'rooms/' + roomId + '/' + (kind === 'items' ? 'items' : 'plan');
+  function roomPath(kind, rid) {
+    var sub = kind === 'items' ? 'items' : kind === 'plan' ? 'plan' : 'presence';
+    return 'rooms/' + (rid || roomId) + '/' + sub;
+  }
+
+  function getDeviceId() {
+    var id = localStorage.getItem('drc_device_id');
+    if (!id) {
+      id = uid();
+      localStorage.setItem('drc_device_id', id);
+    }
+    return id;
   }
 
   function normalizeDoc(raw) {
@@ -697,6 +711,7 @@
   function queueOp(op) {
     op.id = op.id || uid();
     op.ts = now();
+    op.roomId = op.roomId || roomId;
     pending.push(op);
     writePending();
     flush();
@@ -733,21 +748,33 @@
     queueOp({ kind: kind, op: 'delete', docId: id });
   }
 
+  async function deleteAllRemote(kind, rid) {
+    var snapshot = await db.collection(roomPath(kind, rid)).get();
+    var batch = db.batch();
+    snapshot.forEach(function (doc) { batch.delete(doc.ref); });
+    await batch.commit();
+  }
+
   async function flush() {
     if (flushing || !db || !online || !pending.length) return;
     flushing = true;
     try {
       while (pending.length) {
         var op = pending[0];
+        var rid = op.roomId || roomId;
         if (op.op === 'clear') {
-          var snapshot = await db.collection(roomPath(op.kind)).get();
-          var batch = db.batch();
-          snapshot.forEach(function (doc) { batch.delete(doc.ref); });
-          await batch.commit();
+          await deleteAllRemote(op.kind, rid);
         } else if (op.op === 'set') {
-          await db.collection(roomPath(op.kind)).doc(op.docId).set(op.data);
+          await db.collection(roomPath(op.kind, rid)).doc(op.docId).set(op.data);
         } else if (op.op === 'delete') {
-          await db.collection(roomPath(op.kind)).doc(op.docId).delete();
+          await db.collection(roomPath(op.kind, rid)).doc(op.docId).delete();
+        } else if (op.op === 'leave') {
+          await db.collection(roomPath('presence', rid)).doc(op.docId).delete();
+          var remaining = await db.collection(roomPath('presence', rid)).get();
+          if (remaining.empty) {
+            await deleteAllRemote('items', rid);
+            await deleteAllRemote('plan', rid);
+          }
         }
         if (op.docId) confirmedIds[op.docId] = Date.now() + 1000;
         pending.shift();
@@ -802,6 +829,49 @@
     }, function (error) { console.warn('Firestore plan', error); });
   }
 
+  function stopPresence() {
+    if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+    if (unsubPresence) { unsubPresence(); unsubPresence = null; }
+    lastPresenceCount = 0;
+  }
+
+  async function startPresence() {
+    if (!db || !roomId) return;
+    deviceId = getDeviceId();
+    stopPresence();
+    var ref = db.collection(roomPath('presence')).doc(deviceId);
+    await ref.set({ deviceId: deviceId, joinedAt: now(), lastSeen: now() });
+    heartbeatTimer = setInterval(function () {
+      if (online && db && roomId) {
+        db.collection(roomPath('presence')).doc(deviceId)
+          .set({ lastSeen: now() }, { merge: true }).catch(function () {});
+      }
+    }, 30000);
+    unsubPresence = db.collection(roomPath('presence')).onSnapshot(function (snapshot) {
+      var count = snapshot.size;
+      var previous = lastPresenceCount;
+      lastPresenceCount = count;
+      if (!online) return;
+      if (count <= 1) {
+        setStatus('MODO LOCAL · SIN COMPAÑEROS', 'bg-amber-600');
+        if (previous > 1) toast('Tu compañero salió de la sala. Ahora estás en modo local.');
+      } else {
+        setStatus('ONLINE · SYNC ACTIVA', 'bg-green-600');
+      }
+    }, function (error) { console.warn('Firestore presence', error); });
+  }
+
+  async function leaveRoomCloud() {
+    if (!db || !roomId) return;
+    var id = getDeviceId();
+    await db.collection(roomPath('presence')).doc(id).delete();
+    var remaining = await db.collection(roomPath('presence')).get();
+    if (remaining.empty) {
+      await deleteAllRemote('items', roomId);
+      await deleteAllRemote('plan', roomId);
+    }
+  }
+
   async function migrateOld() {
     var flag = 'drc_migrated_' + roomId;
     if (localStorage.getItem(flag) || !db) return;
@@ -844,6 +914,7 @@
   }
 
   async function initApp() {
+    stopPresence();
     roomId = normalizeRoom(roomId);
     if (!roomId) { showScreen('setupScreen'); return; }
     var url = new URL(window.location.href);
@@ -886,6 +957,9 @@
       await migrateOld();
       startListening();
       flush();
+      startPresence().catch(function (error) {
+        console.warn('No se pudo registrar la presencia', error);
+      });
     } catch (error) {
       console.warn('Firebase no disponible, se sigue en modo local', error);
       online = false;
@@ -978,10 +1052,20 @@
     initApp();
   }
 
-  function exitRoom() {
+  async function exitRoom() {
+    stopPresence();
     if (unsubItems) unsubItems();
     if (unsubPlan) unsubPlan();
     var oldRoom = roomId;
+    if (oldRoom && db && online) {
+      try { await leaveRoomCloud(); }
+      catch (error) {
+        console.warn('Se dejará la sala al reconectar', error);
+        queueOp({ kind: 'presence', op: 'leave', docId: getDeviceId(), roomId: oldRoom });
+      }
+    } else if (oldRoom && db) {
+      queueOp({ kind: 'presence', op: 'leave', docId: getDeviceId(), roomId: oldRoom });
+    }
     try {
       ['items', 'plan', 'pending'].forEach(function (kind) {
         localStorage.removeItem(kind === 'pending' ? 'drc_v2_pending_' + oldRoom : 'drc_v2_' + kind + '_' + oldRoom);
@@ -1128,7 +1212,9 @@
     } else {
       startListening();
       flush();
-      setStatus('ONLINE · SYNC ACTIVA', 'bg-green-600');
+      startPresence().catch(function (error) {
+        console.warn('No se pudo registrar la presencia', error);
+      });
     }
   });
 
