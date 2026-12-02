@@ -28,7 +28,9 @@ https://listadecomprasdr.netlify.app
 1. Toda escritura se aplica y se guarda en `localStorage` antes de tocar la red.
 2. Si hay conexión, se encola la operación y se envía a Firestore; si falla, se reintenta cada 5 s.
 3. Al reconectar se reanuda la suscripción y se fusionan los cambios por ID y `updatedAt` (último cambio gana).
-4. Bloquear el celular ya no pierde la lista: el estado sobrevive porque siempre está en el almacenamiento local.
+4. Un snapshot vacío al abrir **no borra** la lista local: Firestore sólo elimina un producto cuando informa explícitamente un cambio `removed`.
+5. Al pasar a segundo plano se fuerza un guardado final (`visibilitychange` / `pagehide`).
+6. Bloquear el celular ya no pierde la lista: el estado sobrevive porque siempre está en el almacenamiento local.
 
 ## Salas y presencia
 
@@ -36,6 +38,7 @@ https://listadecomprasdr.netlify.app
 - Si el otro participante aprieta **Abandonar Sala**, quien queda ve el aviso *"Tu compañero salió de la sala. Ahora estás en modo local"* y el estado pasa a `MODO LOCAL · SIN COMPAÑEROS`.
 - Cuando **todos salen explícitamente**, se borran `items` y `plan` de esa sala. El código queda limpio y se puede usar de nuevo.
 - **No hay borrado por pérdida de señal ni por timeout**: si se cierra la app sin apretar el botón, la sala conserva los datos.
+- El botón **Ver salas activas** lista todas las salas con datos en el dispositivo, con cantidad de productos y botones **Entrar** y **Salir**. Salir pide confirmación y avisa a los demás participantes.
 
 ## Despliegue
 

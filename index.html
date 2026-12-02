@@ -148,6 +148,18 @@
         </div>
     </div>
 
+    <!-- SALAS ACTIVAS -->
+    <div id="activeRoomsModal"
+        class="fixed inset-0 z-[450] bg-black/90 backdrop-blur-sm hidden items-center justify-center p-6 fade-in">
+        <div class="w-full max-w-sm space-y-4 rounded-[2rem] border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+            <h3 class="text-lg font-black italic uppercase tracking-tighter text-white">Salas activas</h3>
+            <p class="text-[10px] italic text-slate-400">Salas con datos guardados en este dispositivo.</p>
+            <div id="activeRoomsList" class="space-y-2"></div>
+            <button onclick="hideActiveRooms()"
+                class="w-full py-2 text-[10px] font-black uppercase tracking-widest text-slate-500">Cerrar</button>
+        </div>
+    </div>
+
     <!-- PANTALLA ACCESO -->
     <div id="setupScreen" class="flex-1 flex flex-col items-center justify-center p-6 fade-in">
         <div class="app-container text-center space-y-8">
@@ -226,6 +238,9 @@
                     </div>
                 </button>
             </div>
+
+            <button onclick="showActiveRooms()"
+                class="w-full rounded-2xl border border-indigo-500/40 bg-indigo-600/10 py-3 text-[11px] font-black uppercase tracking-widest text-indigo-300 active:scale-95 transition">Ver salas activas</button>
 
             <button onclick="installApp()" id="installBtn"
                 class="w-full rounded-2xl border border-[#4c3a78] bg-[#151a24] py-3 text-[11px] font-black uppercase tracking-widest text-[#c4b5fd] active:scale-95 transition">Instalar app en el celular</button>
@@ -827,27 +842,39 @@
   function mergeRemote(kind, snapshot) {
     var local = (kind === 'items' ? items : planItems).slice();
     var map = {};
-    var recent = {};
-    var nowTs = Date.now();
-    var cutoff = nowTs - 30000;
-    local.forEach(function (doc) {
-      var id = String(doc.id);
-      map[id] = doc;
-      // Solo protegemos mientras el cambio no fue confirmado por Firestore
-      // (y 1 segundo después). Así una eliminación de otro celular llega rápido.
-      var protectedUntil = confirmedIds[id] || 0;
-      var stillProtected = protectedUntil === 0 || protectedUntil > nowTs;
-      if (Number(doc.updatedAt) > cutoff && stillProtected) recent[id] = doc;
-    });
-    snapshot.forEach(function (docSnap) {
-      var remote = normalizeDoc(Object.assign({ id: docSnap.id }, docSnap.data()));
-      var id = String(remote.id);
-      var hasPending = pending.some(function (op) { return op.kind === kind && String(op.docId) === id; });
-      if (hasPending) return;
-      var current = map[id];
-      if (!current || remote.updatedAt >= current.updatedAt) map[id] = remote;
-    });
-    Object.keys(recent).forEach(function (id) { if (!map[id]) map[id] = recent[id]; });
+    local.forEach(function (doc) { map[String(doc.id)] = doc; });
+
+    // Un snapshot vacío al abrir NO es una eliminación. Solo borramos cuando
+    // Firestore informa explícitamente un cambio type='removed'.
+    var changes = snapshot.docChanges ? snapshot.docChanges() : null;
+    if (changes) {
+      changes.forEach(function (change) {
+        var id = String(change.doc.id);
+        var hasPending = pending.some(function (op) {
+          return op.kind === kind && String(op.docId) === id;
+        });
+        if (change.type === 'removed') {
+          if (!hasPending) delete map[id];
+          return;
+        }
+        if (hasPending) return;
+        var remote = normalizeDoc(Object.assign({ id: id }, change.doc.data()));
+        var current = map[id];
+        if (!current || remote.updatedAt >= current.updatedAt) map[id] = remote;
+      });
+    } else {
+      snapshot.forEach(function (docSnap) {
+        var remote = normalizeDoc(Object.assign({ id: docSnap.id }, docSnap.data()));
+        var id = String(remote.id);
+        var hasPending = pending.some(function (op) {
+          return op.kind === kind && String(op.docId) === id;
+        });
+        if (hasPending) return;
+        var current = map[id];
+        if (!current || remote.updatedAt >= current.updatedAt) map[id] = remote;
+      });
+    }
+
     var merged = Object.keys(map).map(function (key) { return map[key]; });
     merged.sort(function (a, b) { return b.createdAt - a.createdAt; });
     setLocal(kind, merged);
@@ -897,14 +924,15 @@
     }, function (error) { console.warn('Firestore presence', error); });
   }
 
-  async function leaveRoomCloud() {
-    if (!db || !roomId) return;
+  async function leaveRoomCloud(rid) {
+    var target = rid || roomId;
+    if (!db || !target) return;
     var id = getDeviceId();
-    await db.collection(roomPath('presence')).doc(id).delete();
-    var remaining = await db.collection(roomPath('presence')).get();
+    await db.collection(roomPath('presence', target)).doc(id).delete();
+    var remaining = await db.collection(roomPath('presence', target)).get();
     if (remaining.empty) {
-      await deleteAllRemote('items', roomId);
-      await deleteAllRemote('plan', roomId);
+      await deleteAllRemote('items', target);
+      await deleteAllRemote('plan', target);
     }
   }
 
@@ -1094,7 +1122,7 @@
     if (unsubPlan) unsubPlan();
     var oldRoom = roomId;
     if (oldRoom && db && online) {
-      try { await leaveRoomCloud(); }
+      try { await leaveRoomCloud(oldRoom); }
       catch (error) {
         console.warn('Se dejará la sala al reconectar', error);
         queueOp({ kind: 'presence', op: 'leave', docId: getDeviceId(), roomId: oldRoom });
@@ -1161,6 +1189,123 @@
     Array.prototype.forEach.call(document.querySelectorAll('.supportQr'), function (img) {
       img.src = QR_DATA;
     });
+  }
+
+  function knownRooms() {
+    var rooms = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var key = localStorage.key(i);
+        var match = key && key.match(/^drc_v2_items_(.+)$/);
+        if (match) rooms[normalizeRoom(match[1])] = true;
+      }
+    } catch (error) {}
+    var history = [];
+    try { history = JSON.parse(localStorage.getItem('drc_v31_history') || '[]'); } catch (error) {}
+    history.forEach(function (room) {
+      var value = normalizeRoom(room);
+      if (value) rooms[value] = true;
+    });
+    return Object.keys(rooms).filter(Boolean).sort();
+  }
+
+  function readRoomCache(kind, room) {
+    try { return JSON.parse(localStorage.getItem('drc_v2_' + kind + '_' + room) || '[]'); }
+    catch (error) { return []; }
+  }
+
+  function renderActiveRooms() {
+    var list = el('activeRoomsList');
+    if (!list) return;
+    list.replaceChildren();
+    var rooms = knownRooms();
+    if (!rooms.length) {
+      var empty = document.createElement('div');
+      empty.className = 'text-[11px] italic text-slate-500';
+      empty.textContent = 'No hay salas guardadas en este dispositivo.';
+      list.appendChild(empty);
+      return;
+    }
+    rooms.forEach(function (room) {
+      var its = readRoomCache('items', room);
+      var pls = readRoomCache('plan', room);
+      var last = 0;
+      its.concat(pls).forEach(function (doc) { last = Math.max(last, Number(doc.updatedAt) || 0); });
+      var row = document.createElement('div');
+      row.className = 'flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950/60 p-3';
+      var info = document.createElement('div');
+      info.className = 'min-w-0 flex-1';
+      var title = document.createElement('div');
+      title.className = 'text-[11px] font-black text-white';
+      title.textContent = room + (room === roomId ? ' (actual)' : '');
+      var detail = document.createElement('div');
+      detail.className = 'text-[9px] text-slate-400';
+      detail.textContent = its.length + ' productos · ' + pls.length + ' en el plan' +
+        (last ? ' · ' + new Date(last).toLocaleString() : '');
+      info.appendChild(title);
+      info.appendChild(detail);
+      var enter = document.createElement('button');
+      enter.className = 'rounded-lg bg-indigo-600 px-3 py-2 text-[10px] font-black text-white active:scale-95';
+      enter.textContent = 'Entrar';
+      enter.onclick = function () { enterRoom(room); };
+      var exit = document.createElement('button');
+      exit.className = 'rounded-lg border border-red-900/40 bg-red-900/20 px-3 py-2 text-[10px] font-black text-red-300 active:scale-95';
+      exit.textContent = 'Salir';
+      exit.onclick = function () { leaveSpecificRoom(room); };
+      row.appendChild(info);
+      row.appendChild(enter);
+      row.appendChild(exit);
+      list.appendChild(row);
+    });
+  }
+
+  function showActiveRooms() {
+    renderActiveRooms();
+    el('activeRoomsModal').classList.remove('hidden');
+  }
+  function hideActiveRooms() { el('activeRoomsModal').classList.add('hidden'); }
+  function enterRoom(room) {
+    hideActiveRooms();
+    roomId = normalizeRoom(room);
+    saveHistory(roomId);
+    initApp();
+  }
+
+  async function leaveSpecificRoom(room) {
+    var target = normalizeRoom(room);
+    if (!target) return;
+    if (!confirm('¿Salir de ' + target + '? Se borrarán sus datos en este dispositivo. Si eras el último participante, también se borrará la sala compartida.')) return;
+    if (db && online) {
+      try { await leaveRoomCloud(target); }
+      catch (error) {
+        console.warn('Se dejará la sala al reconectar', error);
+        queueOp({ kind: 'presence', op: 'leave', docId: getDeviceId(), roomId: target });
+      }
+    } else if (db) {
+      queueOp({ kind: 'presence', op: 'leave', docId: getDeviceId(), roomId: target });
+    }
+    try {
+      ['items', 'plan', 'pending'].forEach(function (kind) {
+        localStorage.removeItem(kind === 'pending' ? 'drc_v2_pending_' + target : 'drc_v2_' + kind + '_' + target);
+      });
+      localStorage.removeItem('drc_migrated_' + target);
+    } catch (error) {}
+    if (roomId === target) {
+      stopPresence();
+      if (unsubItems) unsubItems();
+      if (unsubPlan) unsubPlan();
+      localStorage.removeItem('drc_last_room');
+      roomId = null;
+      items = [];
+      planItems = [];
+      pending = [];
+      var url = new URL(window.location.href);
+      url.searchParams.delete('room');
+      window.history.replaceState({}, '', url.toString());
+      showScreen('setupScreen');
+    }
+    renderActiveRooms();
+    toast('SALISTE DE ' + target);
   }
 
   var installPrompt = null;
@@ -1307,6 +1452,19 @@
     online = false;
     setStatus('SIN CONEXIÓN · GUARDADO EN EL CELULAR', 'bg-amber-600');
   });
+
+  function persistNow() {
+    if (!roomId) return;
+    writeCache('items', items);
+    writeCache('plan', planItems);
+    writePending();
+    flush();
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') persistNow();
+  });
+  window.addEventListener('pagehide', persistNow);
 
   renderSupportSlots();
   el('globalDisc').addEventListener('input', renderItems);
