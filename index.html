@@ -1136,6 +1136,7 @@
       });
       localStorage.removeItem('drc_migrated_' + oldRoom);
     } catch (error) {}
+    forgetRoom(oldRoom);
     localStorage.removeItem('drc_last_room');
     roomId = null;
     items = [];
@@ -1153,6 +1154,16 @@
     history = history.filter(function (value) { return value !== id; });
     history.unshift(id);
     localStorage.setItem('drc_v31_history', JSON.stringify(history.slice(0, 5)));
+  }
+
+  function forgetRoom(id) {
+    var target = normalizeRoom(id);
+    if (!target) return;
+    var history = [];
+    try { history = JSON.parse(localStorage.getItem('drc_v31_history') || '[]'); } catch (error) {}
+    history = history.filter(function (value) { return normalizeRoom(value) !== target; });
+    localStorage.setItem('drc_v31_history', JSON.stringify(history));
+    loadHistory();
   }
 
   function loadHistory() {
@@ -1290,6 +1301,7 @@
       });
       localStorage.removeItem('drc_migrated_' + target);
     } catch (error) {}
+    forgetRoom(target);
     if (roomId === target) {
       stopPresence();
       if (unsubItems) unsubItems();

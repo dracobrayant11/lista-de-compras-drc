@@ -1,6 +1,6 @@
 // caché del "esqueleto" de la app. Si cambiás el HTML o el manifest,
 // subí el número de versión para que los celulares bajen la versión nueva.
-var CACHE = 'drc-shell-v3';
+var CACHE = 'drc-shell-v4';
 var SHELL = [
   '/',
   '/index.html',
